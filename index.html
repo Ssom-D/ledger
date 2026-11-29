@@ -142,7 +142,9 @@ a{color:var(--accent)}
 .field .v input::placeholder{color:var(--ink-3);font-weight:400}
 .field .v select{direction:rtl;cursor:pointer}
 .field .v select option{direction:ltr}
-.field .v input[type="date"]{width:auto}
+.field .v input[type="date"]{-webkit-appearance:auto;appearance:auto;width:auto;min-width:136px;min-height:32px;background:var(--surface-2);border-radius:8px;padding:4px 8px;text-align:right;color:var(--ink);font-family:var(--mono);font-size:13.5px}
+.field .v input[type="date"]:invalid,.field .v input[type="date"][value=""]{color:var(--ink-3)}
+.field .v input[type="date"]::-webkit-date-and-time-value{text-align:right;min-height:1.2em}
 .field .v .num{font-family:var(--mono)}
 .field.col{flex-direction:column;align-items:stretch;gap:6px}
 .field.col .v{justify-content:flex-start;text-align:left}
