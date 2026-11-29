@@ -929,6 +929,9 @@ var UI = (function () {
   function render() {
     var cur = current(); if (!cur) return;
     var def = views[cur.name]; if (!def) return;
+    /* 화면 요소를 매번 새로 만들어 이전 화면의 이벤트 처리기가 남지 않게 한다 */
+    var fresh = document.createElement('main'); fresh.className = 'screen'; fresh.id = 'screen';
+    screenEl.parentNode.replaceChild(fresh, screenEl); screenEl = fresh;
     screenEl.innerHTML = def.render(cur.params || {});
     if (def.mount) def.mount(screenEl, cur.params || {});
     var tab = def.tab || cur.name;
@@ -1104,7 +1107,7 @@ var UI = (function () {
     tabbar.innerHTML = [['home', '홈'], ['list', '내역'], ['asset', '자산'], ['stats', '통계'], ['more', '설정']].map(function (t) { return '<button class="tab" data-tab="' + t[0] + '">' + icon(t[0]) + t[1] + '</button>'; }).join('');
     tabbar.addEventListener('click', function (e) { var b = e.target.closest('.tab'); if (b) go(b.dataset.tab); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
-    screenEl.addEventListener('click', function (e) { var b = e.target.closest('[data-act="back"]'); if (b) back(); });
+    document.addEventListener('click', function (e) { var b = e.target.closest('[data-act="back"]'); if (b) back(); });
   }
 
   return { register: register, go: go, back: back, render: render, refresh: refresh, current: current, replaceParams: replaceParams, sheet: sheet, closeSheet: closeSheet, closeAllSheets: closeAllSheets, toast: toast, confirm: confirm, promptText: promptText, promptNumber: promptNumber, pick: pick, getPeriod: getPeriod, setPeriod: setPeriod, periodLabel: periodLabel, monthNav: monthNav, bindMonthNav: bindMonthNav, monthPicker: monthPicker, subhead: subhead, txRow: txRow, txList: txList, init: init, _views: views };
@@ -1807,7 +1810,13 @@ var TxSheet = (function () {
       function collect() { b.url = val('bUrl', root); b.key = val('bKey', root); b.auto = isOn('bAuto', root); b.mode = mode; }
       root.addEventListener('click', function (e) {
         var m = e.target.closest('#bMode button'); if (m) { mode = m.dataset.m; U.els('#bMode button', root).forEach(function (x) { x.classList.toggle('on', x === m); }); return; }
-        if (e.target.closest('[data-act="save"]')) { collect(); Store.save('settings'); UI.toast('저장됨'); UI.back(); return; }
+        if (e.target.closest('[data-act="save"]')) {
+          collect(); Store.save('settings');
+          if (!Store.backupConfigured()) { UI.toast('저장됨 · 주소와 비밀 키를 모두 넣어야 백업이 켜집니다'); UI.refresh(); return; }
+          UI.toast('저장됨 · 첫 백업 중…');
+          Store.backupNow('manual').then(function () { UI.toast('백업 완료 · Drive 에 저장됐습니다'); UI.refresh(); }).catch(function (er) { UI.toast('백업 실패: ' + er.message); UI.refresh(); });
+          return;
+        }
         if (e.target.id === 'bHelp') { e.preventDefault(); U.el('#bHelpBox', root).hidden = !U.el('#bHelpBox', root).hidden; return; }
         if (e.target.id === 'bTest') { collect(); Store.save('settings'); if (!Store.backupConfigured()) { UI.toast('주소와 키를 먼저 입력하세요'); return; } UI.toast('확인 중…'); Store.testBackup().then(function (j) { UI.toast('연결 성공' + (j.folder ? ' · ' + j.folder : '')); }).catch(function (er) { UI.toast('실패: ' + er.message); }); return; }
         if (e.target.id === 'bNow') { collect(); Store.save('settings'); UI.toast('백업 중…'); Store.backupNow('manual').then(function () { UI.toast('백업 완료'); UI.refresh(); }).catch(function (er) { UI.toast('실패: ' + er.message); }); return; }
