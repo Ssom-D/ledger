@@ -808,6 +808,12 @@ var M = (function () {
     });
     return out;
   }
+  /* 계좌별 보유 주식 매입액 합계 */
+  function stockCostByAccount(asOf) {
+    var hold = holdings(asOf), out = {};
+    S().stocks.forEach(function (s) { var h = hold[s.id]; if (!h || h.cost <= 0) return; var k = s.acctId || ''; out[k] = (out[k] || 0) + h.cost; });
+    return out;
+  }
   function netWorth(asOf) {
     var bal = balances(asOf), hold = holdings(asOf), assets = 0, debts = 0, stocksCost = 0, recv = 0, rows = [];
     S().accounts.forEach(function (a) {
@@ -1006,7 +1012,7 @@ var M = (function () {
     acct: acct, type: type, typeOf: typeOf, isCredit: isCredit, isFx: isFx, isRecv: isRecv, isSec: isSec, cat: cat, topCat: topCat, catLabel: catLabel, catIcon: catIcon, catsOf: catsOf, topCats: topCats, subCats: subCats,
     stock: stock, method: method, acctIcon: acctIcon, groupedAccounts: groupedAccounts, groupNames: groupNames, methodLabel: methodLabel, visibleAccounts: visibleAccounts, paymentOptions: paymentOptions, depositOptions: depositOptions, securitiesOptions: securitiesOptions, stocksByAccount: stocksByAccount, transferOptions: transferOptions, receivables: receivables, ensurePerson: ensurePerson,
     periodOf: periodOf, periodKey: periodKey, shiftPeriod: shiftPeriod, currentPeriod: currentPeriod, yearRange: yearRange, monthStart: monthStart,
-    sortedTx: sortedTx, balances: balances, holdings: holdings, netWorth: netWorth, txs: txs, txText: txText, summary: summary, byCategory: byCategory, byMethod: byMethod, dailyExpenses: dailyExpenses, series: series, yearSeries: yearSeries, realized: realized,
+    sortedTx: sortedTx, balances: balances, holdings: holdings, netWorth: netWorth, stockCostByAccount: stockCostByAccount, txs: txs, txText: txText, summary: summary, byCategory: byCategory, byMethod: byMethod, dailyExpenses: dailyExpenses, series: series, yearSeries: yearSeries, realized: realized,
     budgetStatus: budgetStatus, adjustBalance: adjustBalance, occurrences: occurrences, generateDue: generateDue, upcoming: upcoming, suggestedAmount: suggestedAmount, makeTxFromRec: makeTxFromRec, syncSystemRecurring: syncSystemRecurring
   };
 })();
@@ -1835,7 +1841,7 @@ var TxSheet = (function () {
     root: true,
     render: function () {
       var st = S(), nw = M.netWorth(), hold = nw.hold, bal = nw.bal, col = st.settings.collapsed || {};
-      var list = st.accounts.filter(function (a) { return !a.archived && !a.hidden && !M.isRecv(a); }), acctHtml = '';
+      var list = st.accounts.filter(function (a) { return !a.archived && !a.hidden && !M.isRecv(a); }), acctHtml = '', scost = M.stockCostByAccount();
       M.groupedAccounts(list).forEach(function (tg) {
         acctHtml += '<div class="grp">' + U.esc((tg.type.icon || '') + ' ' + tg.type.name) + '</div><div class="card list">';
         tg.groups.forEach(function (g) {
@@ -1846,8 +1852,9 @@ var TxSheet = (function () {
             if (M.isFx(a)) sub = '평균 환율 ' + U.fmtRate(b.avg, a.currency);
             else if (M.isCredit(a)) sub = (a.billingDay ? '매월 ' + a.billingDay + '일 결제' : '후불') + (b.krw < 0 ? ' · 갚을 금액' : '');
             else if (M.type(a).saving) sub = (a.monthlyAmt ? '매월 ' + U.fmt(a.monthlyAmt) : '') + (a.maturity ? ' · ' + a.maturity.slice(0, 7).replace('-', '년 ') + '월 만기' : '');
+            else if (M.isSec(a)) sub = '예수금 ' + U.fmt(b.krw) + (scost[a.id] ? ' · 주식 ' + U.fmt(scost[a.id]) + ' (매입가)' : '');
             else sub = (a.methods || []).filter(function (m) { return !m.hidden; }).map(function (m) { return m.name; }).join(', ');
-            var main = M.isFx(a) ? U.fmtFx(b.units, a.currency) + '<small>≈ ' + U.fmt(b.krw) + '원</small>' : U.fmt(b.krw);
+            var main = M.isFx(a) ? U.fmtFx(b.units, a.currency) + '<small>≈ ' + U.fmt(b.krw) + '원</small>' : M.isSec(a) ? U.fmt(b.krw + (scost[a.id] || 0)) : U.fmt(b.krw);
             acctHtml += h`<div class="acct tap" data-acct="${a.id}"><div><div class="n">${a.name}</div><div class="s">${sub}</div></div><div class="v num ${b.krw < 0 ? 'exp' : ''}">${raw(main)}</div></div>`;
           });
         });
@@ -2185,7 +2192,7 @@ var TxSheet = (function () {
           <div class="srow tap" data-go="s-general"><div>월 시작일, 테마, 입력 기본값</div><span class="chev">›</span></div>
           <div class="srow tap" data-go="s-data"><div>파일로 내보내기 / 불러오기</div><span class="chev">›</span></div>
         </div></div>
-        <p class="hint" style="text-align:center">일상 가계부 · 빌드 1129-2033 · 데이터는 이 기기의 브라우저에 저장됩니다</p>`;
+        <p class="hint" style="text-align:center">일상 가계부 · 빌드 1129-2035 · 데이터는 이 기기의 브라우저에 저장됩니다</p>`;
     },
     mount: function (root) {
       goBinder(root);
@@ -2259,6 +2266,7 @@ var TxSheet = (function () {
     if (!b) return '';
     if (M.isFx(a)) return '≈ ' + U.fmt(b.krw) + '원 · 평균 환율 ' + U.fmtRate(b.avg, a.currency);
     if (M.isCredit(a)) return b.krw < 0 ? '갚을 금액 ' + U.fmt(-b.krw) : '청구 없음';
+    if (M.isSec(a)) { var sc = M.stockCostByAccount()[a.id] || 0; return '예수금 ' + U.fmt(b.krw) + (sc ? ' · 주식 ' + U.fmt(sc) : ''); }
     return '잔액 ' + U.fmt(b.krw);
   }
   function collapsedMap() { var st = S(); if (!st.settings.collapsed) st.settings.collapsed = {}; return st.settings.collapsed; }
@@ -2269,7 +2277,7 @@ var TxSheet = (function () {
       out += '<div class="grp">' + U.esc((tg.type.icon || '') + ' ' + tg.type.name) + '</div><div class="card list">';
       tg.groups.forEach(function (g) {
         var sum = U.sum(g.accts, function (a) { return bal[a.id] ? bal[a.id].krw : 0; }), closed = !!col[g.key];
-        g.accts.forEach(function (a) { var b = bal[a.id]; out += h`<div class="srow tap" ${raw(opts.rowAttr(a))} data-sort="${a.id}" data-sort-group="accts:${g.key}"><div>${a.name}<div class="d">${acctSub(a, b)}</div></div><span class="num ${b && b.krw < 0 ? 'exp' : ''}" style="font-weight:600">${b ? (M.isFx(a) ? U.fmtFx(b.units, a.currency) : U.fmt(b.krw)) : ''}</span>${raw(opts.sortable ? UI.handle() : '')}</div>`; });
+        g.accts.forEach(function (a) { var b = bal[a.id]; out += h`<div class="srow tap" ${raw(opts.rowAttr(a))} data-sort="${a.id}" data-sort-group="accts:${g.key}"><div>${a.name}<div class="d">${acctSub(a, b)}</div></div><span class="num ${b && b.krw < 0 ? 'exp' : ''}" style="font-weight:600">${b ? (M.isFx(a) ? U.fmtFx(b.units, a.currency) : M.isSec(a) ? U.fmt(b.krw + (M.stockCostByAccount()[a.id] || 0)) : U.fmt(b.krw)) : ''}</span>${raw(opts.sortable ? UI.handle() : '')}</div>`; });
       });
       if (opts.addRow) out += opts.addRow(tg.type);
       out += '</div>';
