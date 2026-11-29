@@ -323,6 +323,30 @@ a{color:var(--accent)}
 .setup p{color:var(--ink-2);font-size:14px;line-height:1.6}
 .pw{letter-spacing:.2em}
 
+/* ---- N빵 ---- */
+.nbbar{display:flex;justify-content:space-between;align-items:center;background:var(--accent-soft);border-radius:12px;padding:10px 14px;margin-bottom:10px;font-size:13.5px;gap:10px}
+.screen.nbmode .tx[data-nb]{position:relative;padding-left:34px}
+.screen.nbmode .tx[data-nb]::before{content:"";position:absolute;left:4px;top:50%;transform:translateY(-50%);width:20px;height:20px;border-radius:6px;border:2px solid var(--line);background:var(--surface)}
+.screen.nbmode .tx[data-nb].sel::before{background:var(--accent);border-color:var(--accent)}
+.screen.nbmode .tx[data-nb].sel::after{content:"✓";position:absolute;left:8px;top:50%;transform:translateY(-50%);color:var(--accent-ink);font-size:13px;font-weight:700}
+.screen.nbmode .tx:not([data-nb]){opacity:.45}
+.nbfoot{position:fixed;left:50%;transform:translateX(-50%);width:100%;max-width:480px;bottom:calc(var(--tabbar) + env(safe-area-inset-bottom));display:flex;gap:8px;padding:10px 18px;background:var(--surface);border-top:1px solid var(--line);z-index:4}
+.nbfoot>*{flex:1}
+.nbitem{padding:10px 0;border-bottom:1px solid var(--line)}
+.nbitem:last-child{border-bottom:0}
+.nbitem .top{display:flex;justify-content:space-between;align-items:baseline;font-size:14.5px;gap:8px}
+.nbitem .top .d{font-size:12px;color:var(--ink-3)}
+.nbitem .who{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;align-items:center}
+.nbitem .who button{border:1px solid var(--line);background:var(--surface);color:var(--ink-3);font-size:11.5px;padding:2px 8px;border-radius:999px}
+.nbitem .who button.on{background:var(--accent-soft);border-color:var(--accent-soft);color:var(--accent);font-weight:600}
+.nbitem .who .me{border-style:dashed;cursor:default}
+.nbitem .who .share{margin-left:auto;font-size:11.5px;color:var(--ink-3)}
+.roundseg{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-size:13.5px}
+.diffbox{background:var(--surface-2);border-radius:10px;padding:10px 12px;margin-top:8px;font-size:13px;color:var(--ink-2);display:flex;flex-direction:column;gap:3px}
+.diffbox b{color:var(--ink);font-weight:600}
+.settle{background:var(--surface-2);border-radius:12px;padding:12px 14px;font-family:var(--mono);font-size:12px;line-height:1.6;color:var(--ink-2);white-space:pre-wrap;word-break:keep-all;margin:10px 0 0;overflow-x:auto}
+.nbname{width:100%;border:0;background:none;font:inherit;font-weight:600;font-size:17px;outline:none;padding:4px 0;border-bottom:1px solid var(--line)}
+
 </style>
 </head>
 <body>
@@ -466,6 +490,7 @@ var Store = (function () {
       ['i_interest', '이자 · 배당', '🏦', 'inc', null, 0],
       ['i_gift', '용돈 · 선물', '🎁', 'inc', null, 0],
       ['i_refund', '환급', '↩️', 'inc', null, 0],
+      ['i_settle', '정산 차액', '🤝', 'inc', null, 0],
       ['i_etc', '기타 수입', '📦', 'inc', null, 0]
     ];
     return list.map(function (r, i) { return { id: r[0], name: r[1], icon: r[2], type: r[3], parentId: r[4], budget: r[5], order: i }; });
@@ -476,7 +501,7 @@ var Store = (function () {
       version: 1,
       settings: {
         monthStart: 1, weekStart: 0, theme: 'system', hideIncomeHome: true, calendarAmounts: true,
-        defaultMethod: null, keepSheetOpen: false,
+        defaultMethod: null, keepSheetOpen: false, settleAccount: '', roundUnit: 1000,
         backup: { url: '', key: BACKUP_SECRET, auto: true, mode: 'change', lastAt: null, lastCount: 0, status: '' }
       },
       budgets: { total: 0, alert80: true, carry: false },
@@ -489,6 +514,7 @@ var Store = (function () {
       categories: defaultCategories(),
       recurring: [],
       pending: [],
+      settlements: [],
       stocks: [],
       stockPrices: {},
       transactions: [],
@@ -503,13 +529,14 @@ var Store = (function () {
     s.settings.backup = Object.assign({}, d.settings.backup, (s.settings && s.settings.backup) || {});
     if (!s.settings.backup.key) s.settings.backup.key = BACKUP_SECRET;
     s.budgets = Object.assign({}, d.budgets, s.budgets || {});
-    ['accountTypes', 'accounts', 'categories', 'recurring', 'pending', 'stocks', 'transactions'].forEach(function (k) { if (!Array.isArray(s[k])) s[k] = k === 'accountTypes' ? d.accountTypes : k === 'categories' ? d.categories : []; });
+    ['accountTypes', 'accounts', 'categories', 'recurring', 'pending', 'stocks', 'transactions', 'settlements'].forEach(function (k) { if (!Array.isArray(s[k])) s[k] = k === 'accountTypes' ? d.accountTypes : k === 'categories' ? d.categories : []; });
     s.stockPrices = s.stockPrices || {};
     s.meta = s.meta || d.meta;
     /* 기본 종류가 빠져 있으면 보충 */
     var have = U.by(s.accountTypes);
     d.accountTypes.forEach(function (t) { if (!have[t.id]) s.accountTypes.push(t); });
     s.accounts.forEach(function (a) { if (!a.methods) a.methods = []; if (!a.currency) a.currency = 'KRW'; });
+    var haveCat = U.by(s.categories); d.categories.forEach(function (c) { if (!haveCat[c.id] && (c.id === 'i_settle' || c.id === 'c_loss')) s.categories.push(c); });
     return s;
   }
   function load() {
@@ -1080,13 +1107,13 @@ var UI = (function () {
   function txRow(t) {
     var ic, n, m, a, cls = '';
     var memo = t.memo || '';
-    if (t.type === 'exp') { ic = M.catIcon(t.catId); n = memo || M.catLabel(t.catId); m = M.catLabel(t.catId) + ' · ' + M.methodLabel(t.acctId, t.methodId); a = '-' + U.fmt(t.amount); cls = 'exp'; }
+    if (t.type === 'exp') { ic = M.catIcon(t.catId); n = memo || M.catLabel(t.catId); m = M.catLabel(t.catId) + ' · ' + M.methodLabel(t.acctId, t.methodId) + (t.original ? ' · ' + U.fmt(t.original) + ' 중 내 몫 · 나눔' : ''); a = '-' + U.fmt(t.amount) + (t.original ? '<small>' + U.fmt(t.original) + '</small>' : ''); cls = 'exp'; }
     else if (t.type === 'inc') { ic = M.catIcon(t.catId); n = memo || M.catLabel(t.catId); m = M.catLabel(t.catId) + ' · ' + M.methodLabel(t.acctId, null); a = '+' + U.fmt(t.amount); cls = 'inc'; }
     else if (t.type === 'stock') { var s = M.stock(t.stock.stockId) || { name: '삭제된 종목', currency: 'KRW' }; ic = '📈'; n = memo || (s.name + ' ' + (t.stock.action === 'buy' ? '매수' : '매도')); m = (t.stock.action === 'buy' ? '매수' : '매도') + ' ' + t.stock.qty + '주 × ' + U.fmtFx(t.stock.price, s.currency) + (t.stock.rate ? ' @' + U.fmt(t.stock.rate) : '') + ' · ' + M.methodLabel(t.acctId); a = '↔ ' + U.fmt(t.amount); cls = 'transfer'; }
     else { var f = M.acct(t.fromId), to = M.acct(t.toId); ic = t.repay ? '🤝' : (t.splitId ? '🤝' : '↔️'); n = memo || '이체'; m = (f ? f.name : '?') + ' → ' + (to ? to.name : '?'); a = '↔ ' + U.fmt(t.amount); cls = 'transfer'; }
     if (t.fx && t.fx.amount) m += ' · ' + U.fmtFx(t.fx.amount, t.fx.currency) + (t.fx.rate ? ' @' + U.fmt(t.fx.rate * (U.CUR[t.fx.currency] || {}).per || t.fx.rate) : '');
     if (t.recurringId) m += ' · 반복';
-    return h`<div class="tx ${cls === 'transfer' ? 'transfer' : ''}" data-tx="${t.id}"><div class="ic">${ic}</div><div class="t"><div class="n">${n}</div><div class="m">${m}</div></div><div class="a num ${cls === 'transfer' ? '' : cls}">${a}</div></div>`;
+    return h`<div class="tx ${cls === 'transfer' ? 'transfer' : ''}" data-tx="${t.id}" ${t.type === 'exp' && !t.splitId ? raw('data-nb="1"') : ''}><div class="ic">${ic}</div><div class="t"><div class="n">${n}</div><div class="m">${m}</div></div><div class="a num ${cls === 'transfer' ? '' : cls}">${raw(a)}</div></div>`;
   }
   function txList(list, opts) {
     opts = opts || {};
@@ -1186,7 +1213,10 @@ var TxSheet = (function () {
       fld('내용', '<input id="txMemo" type="text" placeholder="예: 이마트 장보기" value="' + U.esc(edit ? edit.memo || '' : preset.memo || '') + '">') +
       /* 돌려받기 (수입) */
       toggleRow('돌려받기', 'owed', false) +
-      '<div id="owedBox" hidden>' + fld('누구', '<select id="txOwedWho"></select><span class="chev">›</span>') + '<p class="hint" style="text-align:left">남은 금액이 자동으로 채워집니다. 일부만 받았으면 금액을 고치세요. 받을 돈에서 입금 계정으로 옮기는 기록이라 수입 통계에는 안 잡힙니다.</p></div>' +
+      '<div id="owedBox" hidden>' + fld('누구', '<select id="txOwedWho"></select><span class="chev">›</span>') +
+      '<div id="owedDiff" hidden><div class="diffbox" id="owedMore" hidden><b>차액 <span class="num" id="owedMoreAmt">0</span>원은 수입으로</b><span>받을 돈보다 많이 받았어요. 남는 금액은 "정산 차액" 수입으로 기록됩니다.</span></div>' +
+      '<div class="diffbox" id="owedLess" hidden><b>나머지 <span class="num" id="owedLessAmt">0</span>원은</b><div class="card list" style="margin-top:6px;padding:0 12px"><div class="radio on" data-less="keep"><span class="dot-r"></span><div>받을 돈으로 남기기<div class="d">나중에 더 받을 수 있어요</div></div></div><div class="radio" data-less="loss"><span class="dot-r"></span><div>안 받음 (대손 처리)<div class="d">"대손 · 손실" 지출로 빠집니다</div></div></div></div></div></div>' +
+      '<p class="hint" style="text-align:left">남은 금액이 자동으로 채워집니다. 일부만 받았으면 금액을 고치세요. 받을 돈에서 입금 계정으로 옮기는 기록이라 수입 통계에는 안 잡힙니다.</p></div>' +
       /* 나눠 내기 (지출) */
       toggleRow('나눠 내기', 'split', false) +
       '<div id="splitBox" hidden><div class="grp" style="margin:10px 0 6px 2px">같이 낸 사람 <span class="muted" id="splitCount"></span></div><div class="chipset" id="splitPeople"></div><div class="splitlist" id="splitList"></div><p class="hint" style="text-align:left">금액을 인원수로 똑같이 나눕니다. 사람별 금액을 누르면 직접 고칠 수 있고, 내 몫은 나머지로 맞춰집니다. 내 몫은 지출로, 사람마다 "결제 수단 → 받을 돈 · 이름" 이체가 한 줄씩 생깁니다.</p></div>' +
@@ -1284,12 +1314,21 @@ var TxSheet = (function () {
       typeBtns.forEach(function (b) { b.addEventListener('click', function () { if (edit) return; type = b.dataset.type; amount.value = ''; fmtAmountInput(); showType(); }); });
 
       /* ---- 돌려받기 ---- */
-      function fillOwed() { var sel = $('txOwedWho'), o = sel.options[sel.selectedIndex]; if (!o) return; amount.value = U.fmt(parseInt(o.dataset.amt, 10)); fmtAmountInput(); $('txMemo').value = o.textContent.replace(/\s*\(.*$/, '') + ' 돌려받음'; }
+      function owedRef() { var sel = $('txOwedWho'), o = sel.options[sel.selectedIndex]; if (!o) return 0; return preset.owedAmount != null && preset.owedId === o.value ? preset.owedAmount : parseInt(o.dataset.amt, 10); }
+      function fillOwed() { var sel = $('txOwedWho'), o = sel.options[sel.selectedIndex]; if (!o) return; amount.value = U.fmt(owedRef()); fmtAmountInput(); $('txMemo').value = preset.memo || (o.textContent.replace(/\s*\(.*$/, '') + ' 돌려받음'); owedDiff(); }
+      function owedDiff() {
+        var box = $('owedDiff'); if (!owedOn) { box.hidden = true; return; }
+        var ref = owedRef(), got = Math.round(amt());
+        box.hidden = !got || got === ref; $('owedMore').hidden = !(got > ref); $('owedLess').hidden = !(got && got < ref);
+        $('owedMoreAmt').textContent = U.fmt(Math.max(got - ref, 0)); $('owedLessAmt').textContent = U.fmt(Math.max(ref - got, 0));
+      }
+      amount.addEventListener('input', owedDiff);
+      $('owedLess').addEventListener('click', function (e) { var r = e.target.closest('.radio'); if (!r) return; U.els('#owedLess .radio', root).forEach(function (x) { x.classList.toggle('on', x === r); }); });
       function setOwed(on) {
         var list = M.receivables(true), bal = M.balances();
         if (on && !list.length) { UI.toast('받을 돈이 없습니다'); return; }
         owedOn = on; setToggle('owed', on); $('owedBox').hidden = !on; $('rowCatInc').hidden = on || type !== 'inc';
-        if (on) { $('txOwedWho').innerHTML = list.map(function (a) { return '<option value="' + a.id + '" data-amt="' + Math.round(bal[a.id].krw) + '">' + U.esc(a.name) + ' (남은 ' + U.fmt(bal[a.id].krw) + ')</option>'; }).join(''); if (preset.owedId) $('txOwedWho').value = preset.owedId; fillOwed(); }
+        if (on) { $('txOwedWho').innerHTML = list.map(function (a) { return '<option value="' + a.id + '" data-amt="' + Math.round(bal[a.id].krw) + '">' + U.esc(a.name) + ' (남은 ' + U.fmt(bal[a.id].krw) + ')</option>'; }).join(''); if (preset.owedId) $('txOwedWho').value = preset.owedId; fillOwed(); } else $('owedDiff').hidden = true;
       }
       $('tg_owed').addEventListener('click', function () { setOwed(!owedOn); });
       $('txOwedWho').addEventListener('change', fillOwed);
@@ -1374,12 +1413,21 @@ var TxSheet = (function () {
           if (p.currency !== 'KRW') { var b = M.balances()[p.acctId], rate = b && b.avg ? b.avg : 0; if (!rate) { UI.toast('이 지갑에 충전 기록이 없어 환율을 알 수 없습니다. 먼저 이체로 충전하세요'); return; } t.fx = { amount: a, currency: p.currency, rate: rate }; t.amount = Math.round(a * rate); }
           if (splitOn) {
             var r = shares(); if (!r.people.length) { UI.toast('같이 낸 사람을 골라주세요'); return; }
-            var sid = U.uid(); t.amount = r.mine; t.splitId = sid; t.memo = memo || M.catLabel(t.catId); made.push(t);
+            var sid = U.uid(); t.original = t.amount; t.amount = r.mine; t.splitId = sid; t.memo = memo || M.catLabel(t.catId); made.push(t);
             r.people.forEach(function (nm) { if (!(r.shares[nm] > 0)) return; var person = M.ensurePerson(nm); made.push(base({ type: 'tr', fromId: p.acctId, toId: person.id, amount: r.shares[nm], splitId: sid, memo: (memo || M.catLabel(t.catId)) + ' · ' + nm + ' 몫' })); });
           } else made.push(t);
         } else if (type === 'inc') {
           if (!a) { amount.focus(); UI.toast('금액을 입력하세요'); return; }
-          if (owedOn) { var who = M.acct($('txOwedWho').value); if (!who) return; made.push(base({ type: 'tr', fromId: who.id, toId: $('txDep').value, amount: Math.round(a), repay: true, memo: memo || who.name + ' 돌려받음' })); }
+          if (owedOn) {
+            var who = M.acct($('txOwedWho').value); if (!who) return;
+            var got = Math.round(a), ref = owedRef(), lessMode = (U.el('#owedLess .radio.on', root) || { dataset: {} }).dataset.less, dep = $('txDep').value, settleAmt = got;
+            var trx = base({ type: 'tr', fromId: who.id, toId: dep, amount: got, repay: true, memo: memo || who.name + ' 돌려받음' });
+            if (preset.settlementId) trx.settlementId = preset.settlementId;
+            if (got > ref) { trx.amount = ref; settleAmt = ref; made.push(trx); made.push(base({ type: 'inc', acctId: dep, catId: 'i_settle', amount: got - ref, memo: (memo || who.name + ' 돌려받음') + ' · 차액' })); }
+            else if (got < ref && lessMode === 'loss') { settleAmt = ref; made.push(trx); made.push(base({ type: 'exp', acctId: who.id, catId: 'c_loss', amount: ref - got, memo: who.name + ' 나머지 안 받음' })); }
+            else made.push(trx);
+            if (preset.settlementId) { var stl = U.by(st.settlements)[preset.settlementId]; if (stl) { stl.received = stl.received || {}; stl.received[who.name] = (stl.received[who.name] || 0) + settleAmt; } }
+          }
           else made.push(base({ type: 'inc', catId: $('txCatInc').value, acctId: $('txDep').value, amount: Math.round(a) }));
         } else if (type === 'tr') {
           var from = M.acct($('txFrom').value), to = M.acct($('txTo').value);
@@ -1400,7 +1448,7 @@ var TxSheet = (function () {
         }
         if (edit) {
           var idx = st.transactions.findIndex(function (t) { return t.id === edit.id; });
-          var nt = made[0]; nt.id = edit.id; nt.createdAt = edit.createdAt || now; if (edit.recurringId) nt.recurringId = edit.recurringId; if (edit.splitId) nt.splitId = edit.splitId; if (edit.repay) nt.repay = true;
+          var nt = made[0]; nt.id = edit.id; nt.createdAt = edit.createdAt || now; if (edit.recurringId) nt.recurringId = edit.recurringId; if (edit.splitId) nt.splitId = edit.splitId; if (edit.repay) nt.repay = true; if (edit.original) nt.original = edit.original; if (edit.settlementId) nt.settlementId = edit.settlementId;
           if (idx > -1) st.transactions[idx] = nt; else st.transactions.push(nt);
           /* 수수료 재생성 */
           st.transactions = st.transactions.filter(function (t) { return t.feeOf !== edit.id; });
@@ -1503,7 +1551,7 @@ var TxSheet = (function () {
   }
 
   /* ================= 내역 ================= */
-  var L = { q: '', f: { type: 'all', period: 'month', catIds: [], accts: [], min: 0, max: 0, recOnly: false, memoOnly: false } };
+  var L = { q: '', f: { type: 'all', period: 'month', catIds: [], accts: [], min: 0, max: 0, recOnly: false, memoOnly: false }, nb: false, nbSel: {} };
   function listRange() {
     var p = UI.getPeriod(), per = M.periodOf(p.y, p.m);
     switch (L.f.period) {
@@ -1532,20 +1580,35 @@ var TxSheet = (function () {
       var sum = { inc: 0, exp: 0, tr: 0 }; list.forEach(function (t) { if (t.type === 'inc') sum.inc += t.amount; else if (t.type === 'exp') sum.exp += t.amount; else sum.tr += t.amount; });
       var af = activeFilters();
       return h`<div class="topline">${raw(UI.monthNav('listNav'))}<span class="sub">${list.length}건</span></div>
-        <div class="searchbar"><label class="search"><span class="ico">⌕</span><input id="txSearch" type="search" placeholder="내용, 분류, 결제 수단, 금액 검색" value="${L.q}" autocomplete="off"><button type="button" class="clear" id="txClear" aria-label="지우기" ${L.q ? '' : 'hidden'}>×</button></label><button type="button" class="filterbtn ${af.length ? 'on' : ''}" id="filterBtn">필터${af.length ? raw('<span class="badge">' + af.length + '</span>') : ''}</button></div>
+        <div class="searchbar"><label class="search"><span class="ico">⌕</span><input id="txSearch" type="search" placeholder="내용, 분류, 결제 수단, 금액 검색" value="${L.q}" autocomplete="off"><button type="button" class="clear" id="txClear" aria-label="지우기" ${L.q ? '' : 'hidden'}>×</button></label><button type="button" class="filterbtn ${af.length ? 'on' : ''}" id="filterBtn">필터${af.length ? raw('<span class="badge">' + af.length + '</span>') : ''}</button><button type="button" class="filterbtn ${L.nb ? 'on' : ''}" id="nbBtn">N빵</button></div>
+        ${L.nb ? raw('<div class="nbbar"><div><b id="nbCount">0건</b> <span class="muted">선택 · 지출만 고를 수 있어요</span><div style="font-size:12px"><a href="#" data-go="nb-list">지난 정산 보기</a></div></div><div class="num" id="nbSum" style="font-weight:600">0</div></div>') : ''}
         ${af.length ? raw('<div class="chips">' + af.map(function (a) { return '<span>' + U.esc(a.label) + '<i data-rm="' + a.k + '" data-v="' + U.esc(a.v || '') + '">×</i></span>'; }).join('') + '</div>') : ''}
         <div class="card" style="display:grid;grid-template-columns:1fr 1fr 1fr;text-align:center;gap:8px"><div><div class="muted" style="font-size:11.5px">수입</div><div class="num inc" style="font-weight:600">${U.fmt(sum.inc)}</div></div><div><div class="muted" style="font-size:11.5px">지출</div><div class="num exp" style="font-weight:600">${U.fmt(sum.exp)}</div></div><div><div class="muted" style="font-size:11.5px">이체 · 주식</div><div class="num" style="font-weight:600;color:var(--ink-2)">${U.fmt(sum.tr)}</div></div></div>
-        ${raw(UI.txList(list, { empty: L.q || af.length ? '조건에 맞는 내역이 없습니다' : '이 달에는 기록이 없습니다' }))}`;
+        ${raw(UI.txList(list, { empty: L.q || af.length ? '조건에 맞는 내역이 없습니다' : '이 달에는 기록이 없습니다' }))}
+        ${L.nb ? raw('<div class="nbfoot"><button type="button" class="save small secondary" id="nbCancel">취소</button><button type="button" class="save small" id="nbNext">다음</button></div>') : ''}`;
     },
     mount: function (root) {
       UI.bindMonthNav(U.el('#listNav', root), function () { UI.refresh(); });
+      root.classList.toggle('nbmode', L.nb); U.el('#fab').hidden = L.nb;
+      function nbUpdate() {
+        var n = 0, sum = 0, txm = U.by(S().transactions);
+        U.els('.tx[data-nb]', root).forEach(function (el) { var on = !!L.nbSel[el.dataset.tx]; el.classList.toggle('sel', on); if (on) { n++; sum += (txm[el.dataset.tx] || { amount: 0 }).amount; } });
+        if (U.el('#nbCount', root)) { U.el('#nbCount', root).textContent = n + '건'; U.el('#nbSum', root).textContent = U.fmt(sum); U.el('#nbNext', root).disabled = !n; }
+      }
+      if (L.nb) nbUpdate();
+      U.el('#nbBtn', root).addEventListener('click', function () { L.nb = !L.nb; if (!L.nb) L.nbSel = {}; UI.refresh(); });
+      if (U.el('#nbCancel', root)) U.el('#nbCancel', root).addEventListener('click', function () { L.nb = false; L.nbSel = {}; UI.refresh(); });
+      if (U.el('#nbNext', root)) U.el('#nbNext', root).addEventListener('click', function () { var ids = Object.keys(L.nbSel).filter(function (k) { return L.nbSel[k]; }); if (!ids.length) return; L.nb = false; L.nbSel = {}; NB.start(ids); });
       var inp = U.el('#txSearch', root), deb = U.debounce(function () { L.q = inp.value; var sc = window.scrollY; UI.refresh(); window.scrollTo(0, sc); var i2 = U.el('#txSearch'); i2.focus(); i2.setSelectionRange(i2.value.length, i2.value.length); }, 250);
       inp.addEventListener('input', deb);
       U.el('#txClear', root).addEventListener('click', function () { L.q = ''; UI.refresh(); });
       U.el('#filterBtn', root).addEventListener('click', openFilter);
       root.addEventListener('click', function (e) {
         var rm = e.target.closest('[data-rm]'); if (rm) { var k = rm.dataset.rm, v = rm.dataset.v; if (k === 'type') L.f.type = 'all'; else if (k === 'period') L.f.period = 'month'; else if (k === 'cat') L.f.catIds = L.f.catIds.filter(function (x) { return x !== v; }); else if (k === 'acct') L.f.accts = L.f.accts.filter(function (x) { return x !== v; }); else if (k === 'amt') { L.f.min = 0; L.f.max = 0; } else if (k === 'rec') L.f.recOnly = false; else if (k === 'memo') L.f.memoOnly = false; UI.refresh(); return; }
-        var tx = e.target.closest('[data-tx]'); if (tx) { var t = U.by(S().transactions)[tx.dataset.tx]; if (t) TxSheet.open({ tx: t }); }
+        var tx = e.target.closest('[data-tx]');
+        if (tx && L.nb) { if (!tx.dataset.nb) { UI.toast(tx.classList.contains('transfer') ? '지출만 고를 수 있어요' : '이미 나눈 건이에요'); return; } L.nbSel[tx.dataset.tx] = !L.nbSel[tx.dataset.tx]; nbUpdate(); return; }
+        if (tx) { var t = U.by(S().transactions)[tx.dataset.tx]; if (t) TxSheet.open({ tx: t }); }
+        var g = e.target.closest('[data-go]'); if (g) { e.preventDefault(); UI.go(g.dataset.go); }
       });
     }
   });
@@ -1734,6 +1797,157 @@ var TxSheet = (function () {
         var m = e.target.closest('#statMode button'); if (m) { ST.mode = m.dataset.m; UI.refresh(); return; }
         var t = e.target.closest('#statTabs button'); if (t) { ST.tab = t.dataset.t; UI.refresh(); window.scrollTo(0, 0); return; }
         var g = e.target.closest('[data-go]'); if (g) { e.preventDefault(); UI.go(g.dataset.go); }
+      });
+    }
+  });
+
+  /* ================= N빵 정산 ================= */
+  var NB = { ids: [], name: '', people: [], chips: [], items: {}, round: 1000 };
+  function roundShare(total, n, unit) { var sh = Math.ceil(total / n / unit) * unit; if (sh * (n - 1) > total) sh = Math.floor(total / n); return sh; }
+  function nbCompute(items, people, unit) {
+    /* items: [{tx, people}] → rows, totals, mine */
+    var tot = {}, grand = 0, mine = 0, rows = [];
+    items.forEach(function (it) {
+      var ppl = it.people.filter(function (p) { return people.indexOf(p) > -1; }), n = ppl.length + 1, share = roundShare(it.total, n, unit);
+      grand += it.total; mine += it.total - share * ppl.length; ppl.forEach(function (p) { tot[p] = (tot[p] || 0) + share; });
+      rows.push({ date: it.date, memo: it.memo, total: it.total, people: ppl, n: n, share: share, excluded: people.filter(function (p) { return ppl.indexOf(p) < 0; }) });
+    });
+    return { rows: rows, totals: tot, grand: grand, mine: mine };
+  }
+  function nbText(name, calc, people, acct) {
+    var lines = [name + ' · 총 ' + U.fmt(calc.grand) + '원', ''];
+    calc.rows.forEach(function (r) { lines.push(r.date.slice(5).replace('-', '/') + ' ' + r.memo + (r.excluded.length ? ' (' + r.excluded.join(', ') + ' 제외)' : '') + '  ' + U.fmt(r.total) + ' · ' + r.n + '명 · 1인 ' + U.fmt(r.share)); });
+    lines.push(''); people.forEach(function (p) { lines.push(p + '  ' + U.fmt(calc.totals[p] || 0)); });
+    if (acct) { lines.push(''); lines.push(acct); }
+    return lines.join('\n');
+  }
+  function copyToClipboard(text) {
+    function done() { UI.toast('복사됨 · 카톡에 붙여 넣으세요'); }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { fallback(); });
+    else fallback();
+    function fallback() { var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.focus(); ta.select(); try { document.execCommand('copy'); done(); } catch (e) { UI.toast('복사가 안 되면 아래 글을 길게 눌러 복사하세요'); } ta.remove(); }
+  }
+  NB.start = function (ids) {
+    var st = S(), txm = U.by(st.transactions), txs = ids.map(function (id) { return txm[id]; }).filter(Boolean);
+    txs = U.sortBy(txs, function (t) { return t.date; });
+    var known = {}; M.receivables(false).forEach(function (a) { known[a.name] = 1; }); st.settlements.forEach(function (x) { (x.people || []).forEach(function (p) { known[p] = 1; }); });
+    var last = st.settlements.length ? st.settlements[st.settlements.length - 1].people || [] : [];
+    NB.ids = txs.map(function (t) { return t.id; }); NB.chips = Object.keys(known); NB.people = last.filter(function (p) { return known[p]; });
+    NB.items = {}; txs.forEach(function (t) { NB.items[t.id] = NB.people.slice(); });
+    NB.round = st.settings.roundUnit || 1000;
+    var from = txs[0].date, to = txs[txs.length - 1].date;
+    NB.name = (from === to ? U.shortDate(from) : U.shortDate(from) + ' ~ ' + U.shortDate(to)) + ' 정산';
+    UI.go('nb-new');
+  };
+  function nbItemsFromState() {
+    var txm = U.by(S().transactions);
+    return NB.ids.map(function (id) { var t = txm[id]; return t ? { tx: t, total: t.amount, date: t.date, memo: t.memo || M.catLabel(t.catId), people: NB.items[id] || [] } : null; }).filter(Boolean);
+  }
+  UI.register('nb-new', {
+    tab: 'list', noFab: true,
+    render: function () {
+      var st = S(), items = nbItemsFromState(), calc = nbCompute(items, NB.people, NB.round);
+      if (!items.length) return UI.subhead('N빵 정산', 'list') + '<p class="empty">고른 지출이 없습니다. 내역 탭에서 N빵을 눌러 지출을 고르세요.</p>';
+      return UI.subhead('N빵 정산', 'list', { act: 'copy', label: '복사' }) +
+        h`<input class="nbname" id="nbName" type="text" value="${NB.name}" placeholder="정산 이름">
+        <div class="grp">같이 낸 사람 <span class="muted" style="font-weight:400">· 모든 항목에 기본 적용</span></div>
+        <div class="chipset" id="nbPeople">${raw(NB.chips.map(function (p) { return '<button type="button" data-name="' + U.esc(p) + '" class="' + (NB.people.indexOf(p) > -1 ? 'on' : '') + '">' + U.esc(p) + '</button>'; }).join(''))}<button type="button" class="more" id="nbAdd">+ 새 사람</button></div>
+        <div class="roundseg"><span>1인 몫 올림 단위 <span class="muted" style="font-size:12px">· 올린 만큼 내 몫이 줄어요</span></span><span class="seg small" id="nbRound">${raw([[1, '없음'], [100, '100원'], [1000, '1,000원']].map(function (r) { return '<button type="button" data-r="' + r[0] + '" class="' + (NB.round === r[0] ? 'on' : '') + '">' + r[1] + '</button>'; }).join(''))}</span></div>
+        <div class="grp">항목 <span class="muted" style="font-weight:400">· 빠진 사람은 줄에서 빼세요</span></div>
+        <div class="card list" style="padding:2px 14px">${raw(calc.rows.map(function (r, i) {
+          var it = items[i];
+          return '<div class="nbitem"><div class="top"><span>' + U.esc(r.memo) + ' <span class="d">' + U.esc(U.shortDate(r.date)) + '</span></span><span class="num" style="font-weight:600">' + U.fmt(r.total) + '</span></div><div class="who"><button type="button" class="me on">나</button>' + NB.people.map(function (p) { return '<button type="button" data-item="' + it.tx.id + '" data-p="' + U.esc(p) + '" class="' + (r.people.indexOf(p) > -1 ? 'on' : '') + '">' + U.esc(p) + '</button>'; }).join('') + '<span class="share">' + r.n + '명 · 1인 ' + U.fmt(r.share) + '</span></div></div>';
+        }).join(''))}</div>
+        <div class="grp">사람별 합계</div>
+        <div class="card list">${raw(NB.people.length ? NB.people.map(function (p) { return '<div class="srow"><div>' + U.esc(p) + '</div><b class="num">' + U.fmt(calc.totals[p] || 0) + '</b></div>'; }).join('') : '<p class="hint" style="margin:10px 0">사람을 골라주세요</p>')}<div class="srow muted"><div>내 몫 (지출로 남는 금액)</div><span class="num">${U.fmt(calc.mine)}</span></div></div>
+        <div class="btnrow" style="margin-top:14px"><button type="button" class="save small secondary" id="nbCopy">정산 내용 복사</button><button type="button" class="save small" id="nbRecord" ${NB.people.length ? '' : 'disabled'}>받을 돈으로 기록</button></div>
+        <p class="hint">"받을 돈으로 기록"을 누르면 고른 지출이 내 몫으로 줄고 사람별 받을 돈이 생깁니다. 안 누르면 텍스트만 만들고 장부는 그대로입니다.</p>
+        <pre class="settle" id="nbText">${nbText(NB.name, calc, NB.people, st.settings.settleAccount)}</pre>`;
+    },
+    mount: function (root) {
+      var st = S();
+      var nameEl = U.el('#nbName', root); if (nameEl) nameEl.addEventListener('input', function () { NB.name = nameEl.value; var items = nbItemsFromState(); U.el('#nbText', root).textContent = nbText(NB.name || '정산', nbCompute(items, NB.people, NB.round), NB.people, st.settings.settleAccount); });
+      root.addEventListener('click', function (e) {
+        var b = e.target.closest('button'); if (!b) return;
+        if (b.id === 'nbAdd') { UI.promptText('이름', '').then(function (nm) { if (!nm || !nm.trim()) return; nm = nm.trim(); if (NB.chips.indexOf(nm) < 0) NB.chips.push(nm); if (NB.people.indexOf(nm) < 0) NB.people.push(nm); NB.ids.forEach(function (id) { if (NB.items[id].indexOf(nm) < 0) NB.items[id].push(nm); }); UI.refresh(); }); return; }
+        if (b.dataset.name && b.parentNode.id === 'nbPeople') { var nm = b.dataset.name, on = NB.people.indexOf(nm) < 0; if (on) NB.people.push(nm); else NB.people = NB.people.filter(function (p) { return p !== nm; }); NB.ids.forEach(function (id) { var arr = NB.items[id]; if (on) { if (arr.indexOf(nm) < 0) arr.push(nm); } else NB.items[id] = arr.filter(function (p) { return p !== nm; }); }); UI.refresh(); return; }
+        if (b.dataset.r && b.parentNode.id === 'nbRound') { NB.round = parseInt(b.dataset.r, 10); UI.refresh(); return; }
+        if (b.dataset.item) { var arr = NB.items[b.dataset.item], p = b.dataset.p; if (arr.indexOf(p) > -1) NB.items[b.dataset.item] = arr.filter(function (x) { return x !== p; }); else arr.push(p); UI.refresh(); return; }
+        if (b.id === 'nbCopy' || b.dataset.act === 'copy') { copyToClipboard(U.el('#nbText', root).textContent); return; }
+        if (b.id === 'nbRecord') { nbRecord(); }
+      });
+    }
+  });
+  function nbRecord() {
+    var st = S(), items = nbItemsFromState(), calc = nbCompute(items, NB.people, NB.round);
+    if (!NB.people.length) { UI.toast('같이 낸 사람을 골라주세요'); return; }
+    UI.confirm('지출 ' + items.length + '건이 내 몫으로 줄고, ' + NB.people.map(function (p) { return p + ' ' + U.fmt(calc.totals[p] || 0); }).join(' · ') + ' 이 받을 돈으로 기록됩니다.', { ok: '기록', title: '받을 돈으로 기록' }).then(function (yes) {
+      if (!yes) return;
+      var now = new Date().toISOString(), sid = U.uid(), stl = { id: sid, name: NB.name || '정산', createdAt: U.today(), from: items[0].date, to: items[items.length - 1].date, roundUnit: NB.round, people: NB.people.slice(), items: [], received: {}, closed: false };
+      calc.rows.forEach(function (r, i) {
+        var t = items[i].tx, splitId = U.uid();
+        t.original = t.amount; t.amount = r.total - r.share * r.people.length; t.splitId = splitId; t.settlementId = sid;
+        stl.items.push({ txId: t.id, memo: r.memo, date: r.date, total: r.total, people: r.people.slice(), share: r.share });
+        r.people.forEach(function (p) { var person = M.ensurePerson(p); st.transactions.push({ id: U.uid(), date: t.date, type: 'tr', fromId: t.acctId, toId: person.id, amount: r.share, splitId: splitId, settlementId: sid, memo: r.memo + ' · ' + p + ' 몫', createdAt: now }); });
+      });
+      st.settlements.push(stl); Store.save('settle'); Store.scheduleAuto();
+      UI.toast('받을 돈으로 기록됨'); UI.go('nb-detail', { id: sid });
+    });
+  }
+  function settleStatus(stl) {
+    var owed = {}, rec = stl.received || {}, allDone = true;
+    (stl.people || []).forEach(function (p) { owed[p] = 0; });
+    stl.items.forEach(function (it) { it.people.forEach(function (p) { owed[p] = (owed[p] || 0) + it.share; }); });
+    var rows = Object.keys(owed).map(function (p) { var left = Math.max(owed[p] - (rec[p] || 0), 0); if (left > 0) allDone = false; return { name: p, owed: owed[p], received: rec[p] || 0, left: left }; });
+    return { rows: rows, left: U.sum(rows, function (r) { return r.left; }), done: allDone || !!stl.closed, total: U.sum(stl.items, function (i) { return i.total; }) };
+  }
+  UI.register('nb-list', {
+    tab: 'list',
+    render: function () {
+      var st = S(), open = [], done = [];
+      st.settlements.slice().reverse().forEach(function (x) { var ss = settleStatus(x); (ss.done ? done : open).push({ s: x, ss: ss }); });
+      function row(o) { return h`<div class="srow tap ${o.ss.done ? 'muted' : ''}" data-go="nb-detail" data-id="${o.s.id}"><div>${o.s.name}<div class="d">${U.shortDate(o.s.from)}${o.s.from !== o.s.to ? ' ~ ' + U.shortDate(o.s.to) : ''} · ${o.s.items.length}건 ${U.fmt(o.ss.total)} · ${o.s.people.join(', ')}</div></div><span class="num" style="font-weight:600;white-space:nowrap">${o.ss.done ? '완료' : U.fmt(o.ss.left) + ' 남음'}</span></div>`; }
+      return UI.subhead('지난 정산', 'list') +
+        (open.length ? '<div class="grp">진행 중</div><div class="card list">' + open.map(row).join('') + '</div>' : '') +
+        (done.length ? '<div class="grp muted">완료</div><div class="card list">' + done.map(row).join('') + '</div>' : '') +
+        (!open.length && !done.length ? '<p class="empty">아직 기록한 정산이 없습니다. 내역 탭에서 N빵 › 지출 선택 › 받을 돈으로 기록을 하면 여기에 남습니다.</p>' : '<p class="hint">"받을 돈으로 기록"한 정산만 여기에 남습니다. 텍스트만 복사한 건 남지 않습니다.</p>');
+    },
+    mount: function (root) { root.addEventListener('click', function (e) { var g = e.target.closest('[data-go]'); if (g) UI.go(g.dataset.go, { id: g.dataset.id }); }); }
+  });
+  UI.register('nb-detail', {
+    tab: 'list', noFab: true,
+    render: function (p) {
+      var st = S(), stl = U.by(st.settlements)[p.id]; if (!stl) return UI.subhead('정산', 'nb-list') + '<p class="empty">정산을 찾을 수 없습니다</p>';
+      var ss = settleStatus(stl), calc = { rows: stl.items.map(function (it) { return { date: it.date, memo: it.memo, total: it.total, people: it.people, n: it.people.length + 1, share: it.share, excluded: stl.people.filter(function (x) { return it.people.indexOf(x) < 0; }) }; }), totals: {}, grand: ss.total };
+      ss.rows.forEach(function (r) { calc.totals[r.name] = r.owed; });
+      var canCancel = !Object.keys(stl.received || {}).some(function (k) { return stl.received[k] > 0; });
+      return UI.subhead(stl.name, 'nb-list', { act: 'copy', label: '복사' }) +
+        h`<div class="card" style="display:flex;justify-content:space-between;align-items:baseline"><span class="muted" style="font-size:13px">${U.shortDate(stl.from)}${stl.from !== stl.to ? ' ~ ' + U.shortDate(stl.to) : ''} · ${stl.items.length}건 ${U.fmt(ss.total)}</span><b class="num" style="font-size:18px">${ss.done ? '완료' : U.fmt(ss.left) + ' 남음'}</b></div>
+        <div class="grp">사람별</div>
+        <div class="card list">${raw(ss.rows.map(function (r) { return '<div class="srow"><div>' + U.esc(r.name) + '<div class="d">' + U.fmt(r.owed) + ' 중 ' + U.fmt(r.received) + ' 받음</div></div>' + (r.left > 0 ? '<button type="button" class="ghost" data-repay="' + U.esc(r.name) + '" data-amt="' + r.left + '">' + U.fmt(r.left) + ' 받음</button>' : '<span class="ok">✓ 완료</span>') + '</div>'; }).join(''))}</div>
+        <p class="hint">"받음"을 누르면 수입 › 돌려받기 입력창이 그 사람과 이 정산 몫으로 채워져 열립니다. 모두 받으면 완료로 넘어갑니다.</p>
+        <div class="grp">항목</div>
+        <div class="card list">${raw(calc.rows.map(function (r) { return '<div class="srow"><div>' + U.esc(r.memo) + '<div class="d">' + U.esc(U.shortDate(r.date)) + ' · ' + r.n + '명' + (r.excluded.length ? ' (' + U.esc(r.excluded.join(', ')) + ' 제외)' : '') + ' · 1인 ' + U.fmt(r.share) + '</div></div><span class="num" style="font-weight:600">' + U.fmt(r.total) + '</span></div>'; }).join(''))}</div>
+        <pre class="settle" id="nbText">${nbText(stl.name, calc, stl.people, st.settings.settleAccount)}</pre>
+        <div class="btnrow" style="margin-top:14px"><button type="button" class="save small secondary" id="nbCopy">정산 내용 복사</button><button type="button" class="save small secondary" id="nbClose">${stl.closed ? '다시 열기' : '정산 완료로 표시'}</button></div>
+        ${canCancel ? raw('<button type="button" class="danger" id="nbCancelStl">정산 취소 (기록 되돌리기)</button><p class="hint">아직 아무도 돌려주지 않았을 때만 되돌릴 수 있습니다. 지출은 원래 금액으로 돌아가고 받을 돈은 사라집니다.</p>') : ''}`;
+    },
+    mount: function (root, p) {
+      var st = S(), stl = U.by(st.settlements)[p.id]; if (!stl) return;
+      root.addEventListener('click', function (e) {
+        var b = e.target.closest('button'); if (!b) return;
+        if (b.dataset.repay) { var person = M.ensurePerson(b.dataset.repay); Store.save('acct'); TxSheet.open({ type: 'inc', preset: { owedId: person.id, owedAmount: parseInt(b.dataset.amt, 10), settlementId: stl.id, memo: stl.name + ' · ' + b.dataset.repay } }); return; }
+        if (b.id === 'nbCopy' || b.dataset.act === 'copy') { copyToClipboard(U.el('#nbText', root).textContent); return; }
+        if (b.id === 'nbClose') { stl.closed = !stl.closed; Store.save('settle'); UI.refresh(); return; }
+        if (b.id === 'nbCancelStl') {
+          UI.confirm('지출 ' + stl.items.length + '건을 원래 금액으로 되돌리고 받을 돈 기록을 지웁니다.', { ok: '되돌리기', danger: true }).then(function (yes) {
+            if (!yes) return;
+            var txm = U.by(st.transactions);
+            stl.items.forEach(function (it) { var t = txm[it.txId]; if (t) { t.amount = t.original || it.total; delete t.original; delete t.splitId; delete t.settlementId; } });
+            st.transactions = st.transactions.filter(function (t) { return !(t.type === 'tr' && t.settlementId === stl.id); });
+            st.settlements = st.settlements.filter(function (x) { return x.id !== stl.id; }); Store.save('settle'); UI.toast('되돌렸습니다'); UI.go('list');
+          });
+        }
       });
     }
   });
@@ -2215,6 +2429,8 @@ var TxSheet = (function () {
       return UI.subhead('일반', 'more', { act: 'save', label: '저장' }) +
         '<div class="card form">' + fld('월 시작일', sel('gMonthStart', days, s.monthStart || 1)) + fld('테마', '<span class="seg small" id="gTheme">' + [['system', '시스템'], ['light', '밝게'], ['dark', '어둡게']].map(function (t) { return '<button type="button" data-t="' + t[0] + '" class="' + ((s.theme || 'system') === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</span>') + '</div>' +
         '<p class="hint">월 시작일을 25일로 바꾸면 "11월"이 10월 25일부터 11월 24일까지가 됩니다. 급여일 기준으로 보고 싶을 때 씁니다.</p>' +
+        '<div class="grp">N빵 정산</div><div class="card form">' + fld('정산 텍스트에 붙일 계좌', '<input id="gAcct" type="text" value="' + U.esc(s.settleAccount || '') + '" placeholder="예: 국민은행 123456-78-901234 홍길동">') + fld('1인 몫 올림 단위 기본값', sel('gRound', [{ value: 1, label: '없음' }, { value: 100, label: '100원' }, { value: 1000, label: '1,000원' }], s.roundUnit || 1000)) + '</div>' +
+        '<p class="hint">계좌를 비워두면 정산 텍스트에 계좌 줄이 빠집니다.</p>' +
         '<div class="grp">입력</div><div class="card form">' + fld('기본 결제 수단', sel('gDefault', pay.map(function (x) { return { value: x.value, label: x.label }; }), s.defaultMethod || '', '첫 번째 수단')) + tog('gKeep', s.keepSheetOpen, '저장 후 입력창 유지') + '</div>' +
         '<div class="grp">홈 화면</div><div class="card form">' + tog('gHideInc', s.hideIncomeHome, '홈에서 수입 숨기기') + tog('gCalAmt', s.calendarAmounts, '달력에 지출 합계 표시') + '</div>';
     },
@@ -2223,7 +2439,7 @@ var TxSheet = (function () {
       bindToggles(root);
       root.addEventListener('click', function (e) {
         var tb = e.target.closest('#gTheme button'); if (tb) { theme = tb.dataset.t; U.els('#gTheme button', root).forEach(function (x) { x.classList.toggle('on', x === tb); }); App.applyTheme(theme); return; }
-        if (e.target.closest('[data-act="save"]')) { var s = st.settings; s.monthStart = parseInt(val('gMonthStart', root), 10) || 1; s.theme = theme; s.defaultMethod = val('gDefault', root) || null; s.keepSheetOpen = isOn('gKeep', root); s.hideIncomeHome = isOn('gHideInc', root); s.calendarAmounts = isOn('gCalAmt', root); Store.save('settings'); UI.setPeriod(M.currentPeriod()); UI.toast('저장됨'); UI.back(); }
+        if (e.target.closest('[data-act="save"]')) { var s = st.settings; s.monthStart = parseInt(val('gMonthStart', root), 10) || 1; s.theme = theme; s.defaultMethod = val('gDefault', root) || null; s.keepSheetOpen = isOn('gKeep', root); s.hideIncomeHome = isOn('gHideInc', root); s.calendarAmounts = isOn('gCalAmt', root); s.settleAccount = val('gAcct', root); s.roundUnit = parseInt(val('gRound', root), 10) || 1; Store.save('settings'); UI.setPeriod(M.currentPeriod()); UI.toast('저장됨'); UI.back(); }
       });
     }
   });
