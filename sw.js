@@ -1,6 +1,6 @@
 /* 오프라인용 서비스 워커: 앱 파일을 캐시합니다 */
-var VERSION = 'ledger-v1';
-var FILES = ['./', './index.html', './app.css', './manifest.webmanifest', './icon.svg', './js/util.js', './js/store.js', './js/model.js', './js/ui.js', './js/sheet-tx.js', './js/views-main.js', './js/views-settings.js', './js/main.js'];
+var VERSION = 'ledger-v2';
+var FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
 });
