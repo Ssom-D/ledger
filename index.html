@@ -696,6 +696,18 @@ var M = (function () {
     });
     return U.sortBy(out, function (o) { var i = ORDER.indexOf(o.group); return (i < 0 ? 9 : i) * 1000 + out.indexOf(o); });
   }
+  /* 주식 거래용 계좌: 증권 종류만. 없으면 잔액형 전체 */
+  function securitiesOptions() {
+    var all = visibleAccounts().filter(function (a) { return !isCredit(a) && !isRecv(a) && !isFx(a); }), sec = all.filter(isSec);
+    return sec.length ? sec : all;
+  }
+  /* 종목을 증권 계좌별로 묶는다 [{acct|null, stocks:[]}] */
+  function stocksByAccount(list) {
+    var map = {}, order = [];
+    (list || S().stocks).forEach(function (s) { var k = s.acctId && acct(s.acctId) ? s.acctId : ''; if (!map[k]) { map[k] = { acct: k ? acct(k) : null, stocks: [] }; order.push(k); } map[k].stocks.push(s); });
+    order.sort(function (a, b) { return (a === '' ? 1 : 0) - (b === '' ? 1 : 0); });
+    return order.map(function (k) { return map[k]; });
+  }
   function depositOptions() { return visibleAccounts().filter(function (a) { return !isCredit(a) && !isRecv(a); }); }
   function transferOptions() { return visibleAccounts(); }
   function receivables(onlyOpen) {
@@ -992,7 +1004,7 @@ var M = (function () {
 
   return {
     acct: acct, type: type, typeOf: typeOf, isCredit: isCredit, isFx: isFx, isRecv: isRecv, isSec: isSec, cat: cat, topCat: topCat, catLabel: catLabel, catIcon: catIcon, catsOf: catsOf, topCats: topCats, subCats: subCats,
-    stock: stock, method: method, acctIcon: acctIcon, groupedAccounts: groupedAccounts, groupNames: groupNames, methodLabel: methodLabel, visibleAccounts: visibleAccounts, paymentOptions: paymentOptions, depositOptions: depositOptions, transferOptions: transferOptions, receivables: receivables, ensurePerson: ensurePerson,
+    stock: stock, method: method, acctIcon: acctIcon, groupedAccounts: groupedAccounts, groupNames: groupNames, methodLabel: methodLabel, visibleAccounts: visibleAccounts, paymentOptions: paymentOptions, depositOptions: depositOptions, securitiesOptions: securitiesOptions, stocksByAccount: stocksByAccount, transferOptions: transferOptions, receivables: receivables, ensurePerson: ensurePerson,
     periodOf: periodOf, periodKey: periodKey, shiftPeriod: shiftPeriod, currentPeriod: currentPeriod, yearRange: yearRange, monthStart: monthStart,
     sortedTx: sortedTx, balances: balances, holdings: holdings, netWorth: netWorth, txs: txs, txText: txText, summary: summary, byCategory: byCategory, byMethod: byMethod, dailyExpenses: dailyExpenses, series: series, yearSeries: yearSeries, realized: realized,
     budgetStatus: budgetStatus, adjustBalance: adjustBalance, occurrences: occurrences, generateDue: generateDue, upcoming: upcoming, suggestedAmount: suggestedAmount, makeTxFromRec: makeTxFromRec, syncSystemRecurring: syncSystemRecurring
@@ -1297,7 +1309,7 @@ var TxSheet = (function () {
     var type = edit ? edit.type : (opts.type || 'exp');
     var date = edit ? edit.date : (preset.date || opts.date || U.today());
     var st = S();
-    var pay = M.paymentOptions(), dep = M.depositOptions(), trs = M.transferOptions(), stocks = st.stocks, secAccts = trs.filter(function (a) { return !M.isCredit(a) && !M.isRecv(a) && !M.isFx(a); });
+    var pay = M.paymentOptions(), dep = M.depositOptions(), trs = M.transferOptions(), stocks = st.stocks, secAccts = M.securitiesOptions();
     var defaultPay = (edit && edit.type === 'exp') ? edit.acctId + '|' + (edit.methodId || '') : (preset.acctId ? preset.acctId + '|' + (preset.methodId || '') : (st.settings.defaultMethod || (pay[0] && pay[0].value)));
     var custom = {}; /* 나눠 내기 사람별 금액 직접 수정 */
 
@@ -1607,7 +1619,7 @@ var TxSheet = (function () {
         return UI.pick('통화', U.curCodes().slice(0, 16).map(function (c) { return { value: c, label: c + ' · ' + U.CUR[c].name }; }), 'KRW').then(function (cur) {
           if (!cur) return null;
           var s = { id: U.uid(), name: name.trim(), ticker: (ticker || '').trim(), currency: cur, acctId: null, createdAt: U.today() };
-          var secs = Store.get().accounts.filter(function (x) { return !x.archived && !x.hidden && !M.isCredit(x) && !M.isRecv(x) && !M.isFx(x) && M.isSec(x); });
+          var secs = M.securitiesOptions();
           if (!secs.length) { Store.get().stocks.push(s); Store.save('stock'); return s; }
           return UI.pick('어느 계좌에 있나요?', secs.map(function (x) { return { value: x.id, label: x.name }; }).concat([{ value: '', label: '나중에 정하기' }])).then(function (aid) { s.acctId = aid || null; Store.get().stocks.push(s); Store.save('stock'); return s; });
         });
@@ -1804,10 +1816,13 @@ var TxSheet = (function () {
         acctHtml += '</div>';
       });
       var stockRows = st.stocks.filter(function (s) { return hold[s.id] && hold[s.id].qty > 0; });
-      var stockHtml = stockRows.length ? '<div class="card list">' + stockRows.map(function (s) {
-        var hd = hold[s.id], cur = hd.current != null ? '<span class="muted">현재가 ' + U.fmtFx(hd.price.price, s.currency) + ' · </span><span class="num ' + (hd.gain >= 0 ? 'inc' : 'exp') + '">' + (hd.gain >= 0 ? '+' : '') + U.fmt(hd.gain) + '</span>' : '<button type="button" data-price="' + s.id + '">현재가 입력</button>';
-        return h`<div class="stock"><div><div class="n">${s.name}${s.ticker ? raw(' <span class="muted" style="font-size:12px">' + U.esc(s.ticker) + '</span>') : ''}</div><div class="s">${s.acctId && M.acct(s.acctId) ? M.acct(s.acctId).name + ' · ' : ''}${hd.qty}주 · 평균 ${U.fmtFx(hd.avgPrice, s.currency)}${s.currency !== 'KRW' ? ' (환산 ' + U.fmt(hd.cost) + ')' : ''}</div></div><div><div class="v num">${U.fmt(hd.cost)}</div><div class="cur" data-price-wrap="${s.id}">${raw(cur)}</div></div></div>`;
-      }).join('') + '</div><p class="hint">현재가는 자동으로 받아오지 않습니다. 원할 때 직접 입력하면 평가손익이 표시되고, 비워두면 매입가로만 계산합니다. 현재가 줄을 누르면 다시 입력할 수 있습니다.</p>' : '<div class="card"><p class="hint" style="margin:0">보유 주식이 없습니다. + 버튼에서 "주식"으로 매수를 기록하면 여기에 보입니다.</p></div>';
+      var stockHtml = stockRows.length ? M.stocksByAccount(stockRows).map(function (g) {
+        var sum = U.sum(g.stocks, function (s) { return hold[s.id].cost; });
+        return '<div class="grp">' + U.esc(g.acct ? '📈 ' + g.acct.name : '계좌 미지정') + ' <span class="num" style="font-weight:400">· ' + U.fmt(sum) + '</span></div><div class="card list">' + g.stocks.map(function (s) {
+          var hd = hold[s.id], cur = hd.current != null ? '<span class="muted">현재가 ' + U.fmtFx(hd.price.price, s.currency) + ' · </span><span class="num ' + (hd.gain >= 0 ? 'inc' : 'exp') + '">' + (hd.gain >= 0 ? '+' : '') + U.fmt(hd.gain) + '</span>' : '<button type="button" data-price="' + s.id + '">현재가 입력</button>';
+          return h`<div class="stock"><div><div class="n">${s.name}${s.ticker ? raw(' <span class="muted" style="font-size:12px">' + U.esc(s.ticker) + '</span>') : ''}</div><div class="s">${hd.qty}주 · 평균 ${U.fmtFx(hd.avgPrice, s.currency)}${s.currency !== 'KRW' ? ' (환산 ' + U.fmt(hd.cost) + ')' : ''}</div></div><div><div class="v num">${U.fmt(hd.cost)}</div><div class="cur" data-price-wrap="${s.id}">${raw(cur)}</div></div></div>`;
+        }).join('') + '</div>';
+      }).join('') + '<p class="hint">현재가는 자동으로 받아오지 않습니다. 원할 때 직접 입력하면 평가손익이 표시되고, 비워두면 매입가로만 계산합니다. 현재가 줄을 누르면 다시 입력할 수 있습니다.</p>' : '<div class="card"><p class="hint" style="margin:0">보유 주식이 없습니다. + 버튼에서 "주식"으로 매수를 기록하면 여기에 보입니다.</p></div>';
       var recv = M.receivables(true), bal = nw.bal;
       return h`<div class="topline"><h1>자산</h1><span class="sub">${U.shortDate(U.today())} 기준</span></div>
         <div class="hero"><div class="lbl">순자산</div><div class="big num">${U.fmt(nw.net)}<span style="font-size:18px;color:var(--ink-3);margin-left:4px">원</span></div><div class="grid"><div><div class="lbl">자산</div><div class="v num">${U.fmt(nw.assets)}</div></div><div><div class="lbl">부채</div><div class="v num ${nw.debts ? 'exp' : ''}">${nw.debts ? '-' + U.fmt(nw.debts) : '0'}</div></div></div></div>
@@ -1896,15 +1911,23 @@ var TxSheet = (function () {
       var ser = year ? M.yearSeries(p.y) : M.series(6, p), body = '';
       var sum = M.summary(range.from, range.to), avgN = year ? 12 : 6, avg = { inc: U.sum(ser, function (s) { return s.inc; }) / avgN, exp: U.sum(ser, function (s) { return s.exp; }) / avgN };
       if (ST.tab === 'asset') {
-        var nw = M.netWorth(range.to), comp = nw.rows.filter(function (r) { return r.krw > 0 && !r.acct.hidden; }).map(function (r) { return { label: r.acct.name, amount: r.krw }; });
-        if (nw.stocksCost > 0) comp.push({ label: '주식 (매입가)', amount: nw.stocksCost });
-        comp = U.sortBy(comp, function (x) { return x.amount; }, true); var total = U.sum(comp, function (x) { return x.amount; });
+        var nw = M.netWorth(range.to), col = st.settings.collapsed || {};
+        /* 종류별 1차 구성. 증권은 예수금 + 종목 매입액 */
+        var types = {}, torder = [], typeIdx = {}; st.accountTypes.forEach(function (t, i) { typeIdx[t.id] = i; });
+        nw.rows.forEach(function (r) { if (r.krw <= 0 || r.acct.hidden || M.isCredit(r.acct)) return; var t = M.type(r.acct) || { id: '_', name: '기타', icon: '📒' }; if (!types[t.id]) { types[t.id] = { type: t, amount: 0, items: [] }; torder.push(t.id); } types[t.id].amount += r.krw; types[t.id].items.push({ label: r.acct.name, amount: r.krw }); });
+        var hold = nw.hold; st.stocks.forEach(function (sk) { var hd = hold[sk.id]; if (!hd || hd.cost <= 0) return; var acc = sk.acctId ? M.acct(sk.acctId) : null, t = acc ? (M.type(acc) || null) : null; if (!t) t = st.accountTypes.filter(function (x) { return x.securities; })[0] || { id: '_stock', name: '주식', icon: '📈' }; if (!types[t.id]) { types[t.id] = { type: t, amount: 0, items: [] }; torder.push(t.id); } types[t.id].amount += hd.cost; types[t.id].items.push({ label: sk.name + (acc ? ' (' + acc.name + ')' : ''), amount: hd.cost, stock: true }); });
+        var comp = torder.map(function (k) { return types[k]; }).sort(function (x, y) { return y.amount - x.amount; }), total = U.sum(comp, function (x) { return x.amount; });
         var stack = comp.map(function (c, i) { return '<i style="width:' + (c.amount / (total || 1) * 100).toFixed(1) + '%;background:var(--accent);opacity:' + Math.max(0.25, 1 - i * 0.15).toFixed(2) + '"></i>'; }).join('');
-        var hold = nw.hold, stockRows = st.stocks.filter(function (s) { return hold[s.id] && hold[s.id].cost > 0; }).map(function (s) { return { label: s.name, amount: hold[s.id].cost }; });
+        var max = comp.length ? comp[0].amount : 1;
+        var compHtml = comp.map(function (c, i) {
+          var key = 'stat|' + c.type.id, open = !!col[key], op = Math.max(0.35, 1 - i * 0.12);
+          var head = h`<div class="catbar tap" data-collapse="${key}"><span>${open ? '▾' : '▸'} ${c.type.icon ? c.type.icon + ' ' : ''}${c.type.name}</span><div class="b"><i style="width:${Math.max(1.5, c.amount / max * 100).toFixed(1)}%;opacity:${op.toFixed(2)}"></i></div><span class="v"><span class="pct num">${(c.amount / (total || 1) * 100).toFixed(1)}%</span><span class="num">${U.fmt(c.amount)}</span></span></div>`;
+          var subs = open ? U.sortBy(c.items, function (x) { return x.amount; }, true).map(function (it) { return h`<div class="catbar sub"><span>└ ${it.label}</span><div class="b"><i style="width:${Math.max(1.5, it.amount / max * 100).toFixed(1)}%;opacity:.45"></i></div><span class="v"><span class="pct num">${(it.amount / (total || 1) * 100).toFixed(1)}%</span><span class="num">${U.fmt(it.amount)}</span></span></div>`; }).join('') : '';
+          return head + subs;
+        }).join('');
         body = h`<div class="sec" style="margin-top:14px"><div class="sec-h"><h2>순자산 추이</h2><span class="sub muted" style="font-size:12px">${year ? p.y + '년 월말 기준' : '최근 6개월'}</span></div><div class="card">${raw(lineChart(ser.map(function (s) { return { v: s.net, label: s.label }; })))}<div class="legend"><span><i style="background:var(--accent)"></i>순자산 (자산 − 부채)</span><span class="muted">${ser.length > 1 ? (ser[ser.length - 1].net - ser[0].net >= 0 ? '+' : '') + U.fmt(ser[ser.length - 1].net - ser[0].net) : ''}</span></div></div></div>
           <div class="sec"><div class="sec-h"><h2>월별 저축</h2><span class="sub muted" style="font-size:12px">수입 − 지출</span></div><div class="card">${raw(barChart(ser.map(function (s) { return { label: s.label, vals: [{ v: s.inc - s.exp, color: 'var(--accent)' }] }; })))}</div></div>
-          <div class="sec"><div class="sec-h"><h2>자산 구성</h2><span class="sub muted" style="font-size:12px">총 <span class="num">${U.fmt(total)}</span></span></div><div class="card"><div class="stack">${raw(stack)}</div>${raw(catBars(comp, total, 'var(--accent)', { pct: true }))}</div></div>
-          ${stockRows.length ? raw('<div class="sec"><div class="sec-h"><h2>주식 매입 비중</h2><span class="pill neu">매입가 기준</span></div><div class="card">' + catBars(U.sortBy(stockRows, function (x) { return x.amount; }, true), nw.stocksCost, 'var(--accent)', { pct: true }) + '</div></div>') : ''}`;
+          <div class="sec"><div class="sec-h"><h2>자산 구성</h2><span class="sub muted" style="font-size:12px">총 <span class="num">${U.fmt(total)}</span></span></div><div class="card"><div class="stack">${raw(stack)}</div>${raw(compHtml || '<p class="hint" style="margin:0">자산이 없습니다.</p>')}</div><p class="hint">종류를 누르면 계정과 종목별로 펼쳐집니다. 증권은 예수금과 주식 매입액을 합친 금액입니다.</p></div>`;
       } else if (ST.tab === 'income') {
         var sells = M.realized(range.from, range.to), gain = U.sum(sells, function (s) { return s.gain; });
         body = h`<div class="kpi"><div><div class="k">${year ? p.y + '년' : '이 달'} 수입</div><div class="v num inc">${U.fmt(sum.inc)}</div></div><div><div class="k">월 평균 (${avgN}개월)</div><div class="v num">${U.fmt(avg.inc)}</div></div></div>
@@ -1928,6 +1951,7 @@ var TxSheet = (function () {
       root.addEventListener('click', function (e) {
         var m = e.target.closest('#statMode button'); if (m) { ST.mode = m.dataset.m; UI.refresh(); return; }
         var t = e.target.closest('#statTabs button'); if (t) { ST.tab = t.dataset.t; UI.refresh(); window.scrollTo(0, 0); return; }
+        var c = e.target.closest('[data-collapse]'); if (c) { var col = S().settings.collapsed || (S().settings.collapsed = {}); col[c.dataset.collapse] = !col[c.dataset.collapse]; Store.save('ui'); UI.refresh(); return; }
         var g = e.target.closest('[data-go]'); if (g) { e.preventDefault(); UI.go(g.dataset.go); }
       });
     }
@@ -2123,7 +2147,7 @@ var TxSheet = (function () {
           <div class="srow tap" data-go="s-general"><div>월 시작일, 테마, 입력 기본값</div><span class="chev">›</span></div>
           <div class="srow tap" data-go="s-data"><div>파일로 내보내기 / 불러오기</div><span class="chev">›</span></div>
         </div></div>
-        <p class="hint" style="text-align:center">일상 가계부 · 빌드 1129-2007 · 데이터는 이 기기의 브라우저에 저장됩니다</p>`;
+        <p class="hint" style="text-align:center">일상 가계부 · 빌드 1129-2014 · 데이터는 이 기기의 브라우저에 저장됩니다</p>`;
     },
     mount: function (root) {
       goBinder(root);
@@ -2566,7 +2590,7 @@ var TxSheet = (function () {
     render: function () {
       var st = S(), hold = M.holdings();
       return UI.subhead('주식 종목', 'more', { act: 'add', label: '추가' }) +
-        (st.stocks.length ? '<div class="card list">' + st.stocks.map(function (s) { var hd = hold[s.id] || { qty: 0 }; return h`<div class="srow tap" data-go="s-stock-edit" data-id="${s.id}"><div>${s.name}<div class="d">${s.ticker ? s.ticker + ' · ' : ''}${s.currency}${s.acctId && M.acct(s.acctId) ? ' · ' + M.acct(s.acctId).name : ''}${hd.qty ? ' · ' + hd.qty + '주 · 평균 ' + U.fmtFx(hd.avgPrice, s.currency) : ' · 보유 없음'}</div></div><span class="chev">›</span></div>`; }).join('') + '</div>' : '<p class="empty">종목이 없습니다. 매수를 기록할 때 "새 종목"으로도 만들 수 있습니다.</p>') +
+        (st.stocks.length ? M.stocksByAccount().map(function (g) { var sum = U.sum(g.stocks, function (s) { return (hold[s.id] || { cost: 0 }).cost; }); return '<div class="grp">' + U.esc(g.acct ? '📈 ' + g.acct.name : '계좌 미지정') + (sum ? ' <span class="num" style="font-weight:400">· 매입 ' + U.fmt(sum) + '</span>' : '') + '</div><div class="card list">' + g.stocks.map(function (s) { var hd = hold[s.id] || { qty: 0 }; return h`<div class="srow tap" data-go="s-stock-edit" data-id="${s.id}"><div>${s.name}<div class="d">${s.ticker ? s.ticker + ' · ' : ''}${s.currency}${hd.qty ? ' · ' + hd.qty + '주 · 평균 ' + U.fmtFx(hd.avgPrice, s.currency) : ' · 보유 없음'}</div></div><span class="chev">›</span></div>`; }).join('') + '</div>'; }).join('') : '<p class="empty">종목이 없습니다. 매수를 기록할 때 "새 종목"으로도 만들 수 있습니다.</p>') +
         '<p class="hint">보유 수량과 평균 단가는 매수·매도 내역으로 자동 계산됩니다. 이미 가진 주식은 매수 내역으로 한 번 넣어주세요.</p>';
     },
     mount: function (root) { goBinder(root); root.addEventListener('click', function (e) { if (e.target.closest('[data-act="add"]')) TxSheet.newStock().then(function (s) { if (s) UI.refresh(); }); }); }
@@ -2576,7 +2600,7 @@ var TxSheet = (function () {
     render: function (p) {
       var st = S(), s = M.stock(p.id), hd = M.holdings()[s.id], pr = st.stockPrices[s.id] || {}, n = st.transactions.filter(function (t) { return t.stock && t.stock.stockId === s.id && !t.noCash; }).length;
       var init = st.transactions.filter(function (t) { return t.noCash && t.stock && t.stock.stockId === s.id; })[0];
-      var secAccts = st.accounts.filter(function (x) { return !x.archived && !M.isCredit(x) && !M.isRecv(x) && !M.isFx(x); });
+      var secAccts = M.securitiesOptions();
       return UI.subhead('종목 편집', 's-stocks', { act: 'save', label: '저장' }) +
         '<div class="card form">' + fld('종목명', '<input id="sName" type="text" value="' + U.esc(s.name) + '">') + fld('티커 / 코드', '<input id="sTicker" type="text" value="' + U.esc(s.ticker || '') + '" placeholder="예: 005930">') + fld('통화', sel('sCur', U.curCodes().map(function (c) { return { value: c, label: c + ' · ' + U.CUR[c].name }; }), s.currency)) + fld('계좌', sel('sAcct', secAccts.map(function (x) { return { value: x.id, label: x.name }; }), s.acctId, '선택 안 함')) + '</div>' +
         '<p class="hint">계좌는 매수·매도를 기록할 때 기본으로 잡히고, 자산 화면에 함께 표시됩니다.</p>' +
