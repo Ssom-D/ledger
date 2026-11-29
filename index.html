@@ -376,20 +376,27 @@ body.nosel{user-select:none;-webkit-user-select:none}
 var U = (function () {
   var pad = function (n) { return String(n).padStart(2, '0'); };
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
-  var CUR = {
-    KRW: { sym: '', name: '원', unit: '원', dec: 0, per: 1 },
-    USD: { sym: '$', name: '미국 달러', unit: '달러', dec: 2, per: 1 },
-    JPY: { sym: '¥', name: '일본 엔', unit: '엔', dec: 0, per: 100 },
-    EUR: { sym: '€', name: '유로', unit: '유로', dec: 2, per: 1 },
-    GBP: { sym: '£', name: '영국 파운드', unit: '파운드', dec: 2, per: 1 },
-    CNY: { sym: '¥', name: '중국 위안', unit: '위안', dec: 2, per: 1 },
-    TWD: { sym: 'NT$', name: '대만 달러', unit: '대만달러', dec: 0, per: 1 },
-    THB: { sym: '฿', name: '태국 바트', unit: '바트', dec: 0, per: 1 },
-    VND: { sym: '₫', name: '베트남 동', unit: '동', dec: 0, per: 100 },
-    HKD: { sym: 'HK$', name: '홍콩 달러', unit: '홍콩달러', dec: 2, per: 1 },
-    SGD: { sym: 'S$', name: '싱가포르 달러', unit: '싱가포르달러', dec: 2, per: 1 },
-    AUD: { sym: 'A$', name: '호주 달러', unit: '호주달러', dec: 2, per: 1 }
-  };
+  /* 통화: sym 기호, unit 단위 이름, dec 소수 자리, per 환율 표시 단위(100엔당 등). 앞쪽이 자주 쓰는 순서 */
+  var CUR_LIST = [
+    ['KRW', '', '원', '원', 0, 1], ['USD', '$', '미국 달러', '달러', 2, 1], ['JPY', '¥', '일본 엔', '엔', 0, 100], ['EUR', '€', '유로', '유로', 2, 1],
+    ['CNY', '¥', '중국 위안', '위안', 2, 1], ['HKD', 'HK$', '홍콩 달러', '홍콩달러', 2, 1], ['TWD', 'NT$', '대만 달러', '대만달러', 0, 1], ['SGD', 'S$', '싱가포르 달러', '싱가포르달러', 2, 1],
+    ['THB', '฿', '태국 바트', '바트', 2, 1], ['VND', '₫', '베트남 동', '동', 0, 100], ['PHP', '₱', '필리핀 페소', '페소', 2, 1], ['IDR', 'Rp', '인도네시아 루피아', '루피아', 0, 100],
+    ['MYR', 'RM', '말레이시아 링깃', '링깃', 2, 1], ['GBP', '£', '영국 파운드', '파운드', 2, 1], ['AUD', 'A$', '호주 달러', '호주달러', 2, 1], ['NZD', 'NZ$', '뉴질랜드 달러', '뉴질랜드달러', 2, 1],
+    ['CAD', 'C$', '캐나다 달러', '캐나다달러', 2, 1], ['CHF', 'Fr', '스위스 프랑', '프랑', 2, 1], ['SEK', 'kr', '스웨덴 크로나', '크로나', 2, 1], ['NOK', 'kr', '노르웨이 크로네', '크로네', 2, 1],
+    ['DKK', 'kr', '덴마크 크로네', '크로네', 2, 1], ['CZK', 'Kč', '체코 코루나', '코루나', 2, 1], ['PLN', 'zł', '폴란드 즈워티', '즈워티', 2, 1], ['HUF', 'Ft', '헝가리 포린트', '포린트', 0, 100],
+    ['TRY', '₺', '튀르키예 리라', '리라', 2, 1], ['AED', 'د.إ', '아랍에미리트 디르함', '디르함', 2, 1], ['SAR', '﷼', '사우디 리얄', '리얄', 2, 1], ['QAR', '﷼', '카타르 리얄', '리얄', 2, 1],
+    ['INR', '₹', '인도 루피', '루피', 2, 1], ['MOP', 'MOP$', '마카오 파타카', '파타카', 2, 1], ['KHR', '៛', '캄보디아 리엘', '리엘', 0, 100], ['LAK', '₭', '라오스 킵', '킵', 0, 100],
+    ['MNT', '₮', '몽골 투그릭', '투그릭', 0, 100], ['KZT', '₸', '카자흐스탄 텡게', '텡게', 0, 100], ['UZS', 'сўм', '우즈베키스탄 숨', '숨', 0, 100], ['MXN', 'MX$', '멕시코 페소', '페소', 2, 1],
+    ['BRL', 'R$', '브라질 헤알', '헤알', 2, 1], ['ARS', 'AR$', '아르헨티나 페소', '페소', 0, 100], ['CLP', 'CL$', '칠레 페소', '페소', 0, 100], ['COP', 'CO$', '콜롬비아 페소', '페소', 0, 100],
+    ['PEN', 'S/', '페루 솔', '솔', 2, 1], ['ZAR', 'R', '남아공 랜드', '랜드', 2, 1], ['EGP', 'E£', '이집트 파운드', '파운드', 2, 1], ['MAD', 'DH', '모로코 디르함', '디르함', 2, 1],
+    ['ILS', '₪', '이스라엘 셰켈', '셰켈', 2, 1], ['RUB', '₽', '러시아 루블', '루블', 2, 1]
+  ];
+  var CUR = {};
+  CUR_LIST.forEach(function (r) { CUR[r[0]] = { sym: r[1], name: r[2], unit: r[3], dec: r[4], per: r[5] }; });
+  /* 목록에 없는 코드가 들어오면 기본값으로 다룬다 */
+  function cur(code) { code = (code || 'KRW').toUpperCase(); if (!CUR[code]) CUR[code] = { sym: code + ' ', name: code, unit: code, dec: 2, per: 1 }; return CUR[code]; }
+  function curCodes() { return CUR_LIST.map(function (r) { return r[0]; }); }
+
 
   function uid() { return Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4); }
   function today() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
@@ -408,12 +415,12 @@ var U = (function () {
 
   function fmt(n) { n = Math.round(Number(n) || 0); return n.toLocaleString('ko-KR'); }
   function fmtSigned(n, type) { var s = fmt(Math.abs(n)); return type === 'exp' ? '-' + s : type === 'inc' ? '+' + s : s; }
-  function fmtFx(n, cur) {
-    var c = CUR[cur] || CUR.KRW; n = Number(n) || 0;
-    if (cur === 'KRW' || !cur) return fmt(n);
+  function fmtFx(n, cur0) {
+    var c = cur(cur0); n = Number(n) || 0;
+    if (cur0 === 'KRW' || !cur0) return fmt(n);
     return c.sym + n.toLocaleString('ko-KR', { minimumFractionDigits: 0, maximumFractionDigits: c.dec });
   }
-  function fmtRate(rate, cur) { var c = CUR[cur] || CUR.KRW; return fmt(rate * c.per) + (c.per > 1 ? '/' + c.per + c.unit : '/' + c.unit); }
+  function fmtRate(rate, cur0) { var c = cur(cur0); return fmt(rate * c.per) + (c.per > 1 ? '/' + c.per + c.unit : '/' + c.unit); }
   function compact(n) {
     n = Math.round(Math.abs(n));
     if (n >= 100000000) return (n / 100000000).toFixed(1).replace(/\.0$/, '') + '억';
@@ -453,7 +460,7 @@ var U = (function () {
     uid: uid, today: today, toDate: toDate, toStr: toStr, addDays: addDays, daysInMonth: daysInMonth, ymd: ymd, dow: dow, DOW: DOW,
     dateLabel: dateLabel, shortDate: shortDate, monthLabel: monthLabel, pad: pad,
     fmt: fmt, fmtSigned: fmtSigned, fmtFx: fmtFx, fmtRate: fmtRate, compact: compact, parseNum: parseNum, parseInt0: parseInt0,
-    esc: esc, raw: raw, h: h, el: el, els: els, by: by, sum: sum, clone: clone, debounce: debounce, sortBy: sortBy, CUR: CUR
+    esc: esc, raw: raw, h: h, el: el, els: els, by: by, sum: sum, clone: clone, debounce: debounce, sortBy: sortBy, CUR: CUR, cur: cur, curCodes: curCodes
   };
 })();
 
@@ -754,11 +761,11 @@ var M = (function () {
       } else if (t.type === 'stock' && t.stock) {
         var h = hold[t.stock.stockId]; if (!h) { h = hold[t.stock.stockId] = { qty: 0, cost: 0, costFx: 0, realized: 0 }; }
         var q = Number(t.stock.qty) || 0, px = Number(t.stock.price) || 0;
-        if (t.stock.action === 'buy') { outflow(t.acctId, amt, 0); h.qty += q; h.cost += amt; h.costFx += q * px; }
+        if (t.stock.action === 'buy') { if (!t.noCash) outflow(t.acctId, amt, 0); h.qty += q; h.cost += amt; h.costFx += q * px; }
         else {
           var avgK = h.qty > 0 ? h.cost / h.qty : 0, avgF = h.qty > 0 ? h.costFx / h.qty : 0;
           var gain = amt - avgK * q;
-          inflow(t.acctId, amt, 0); h.qty -= q; h.cost -= avgK * q; h.costFx -= avgF * q; h.realized += gain;
+          if (!t.noCash) inflow(t.acctId, amt, 0); h.qty -= q; h.cost -= avgK * q; h.costFx -= avgF * q; h.realized += gain;
           if (h.qty < 0.000001) { h.qty = 0; h.cost = 0; h.costFx = 0; }
           sells.push({ date: t.date, stockId: t.stock.stockId, gain: gain, amount: amt, qty: q, txId: t.id });
         }
@@ -789,7 +796,7 @@ var M = (function () {
   function netWorth(asOf) {
     var bal = balances(asOf), hold = holdings(asOf), assets = 0, debts = 0, stocksCost = 0, recv = 0, rows = [];
     S().accounts.forEach(function (a) {
-      if (a.archived) return;
+      if (a.archived || a.hidden) return;
       var b = bal[a.id]; if (!b) return;
       var v = Math.round(b.krw);
       if (v >= 0) assets += v; else debts += -v;
@@ -955,6 +962,16 @@ var M = (function () {
     return U.sortBy(out, function (x) { return x.date; });
   }
   /* 계정 설정에서 만들어지는 시스템 반복 항목 */
+  /* 계정의 실제 잔액에 맞추는 조정 내역을 만든다 */
+  function adjustBalance(a, target, date) {
+    var b = balances()[a.id], st = S(), now = new Date().toISOString();
+    var cur = isFx(a) ? b.units : b.krw, diff = target - cur;
+    if (Math.abs(diff) < (isFx(a) ? 0.005 : 0.5)) return null;
+    var t = { id: U.uid(), date: date || U.today(), type: diff > 0 ? 'inc' : 'exp', acctId: a.id, catId: diff > 0 ? 'i_etc' : 'c_etc', memo: '잔액 맞춤', adjust: true, createdAt: now };
+    if (isFx(a)) { var rate = b.avg || Number(a.initRate) || 0; t.fx = { amount: Math.abs(diff), currency: a.currency, rate: rate }; t.amount = Math.round(Math.abs(diff) * rate); }
+    else t.amount = Math.round(Math.abs(diff));
+    st.transactions.push(t); return t;
+  }
   function syncSystemRecurring(a) {
     var st = S(), key = null, rec = null;
     if (isCredit(a) && type(a).card) key = 'card:' + a.id;
@@ -975,7 +992,7 @@ var M = (function () {
     stock: stock, method: method, acctIcon: acctIcon, groupedAccounts: groupedAccounts, groupNames: groupNames, methodLabel: methodLabel, visibleAccounts: visibleAccounts, paymentOptions: paymentOptions, depositOptions: depositOptions, transferOptions: transferOptions, receivables: receivables, ensurePerson: ensurePerson,
     periodOf: periodOf, periodKey: periodKey, shiftPeriod: shiftPeriod, currentPeriod: currentPeriod, yearRange: yearRange, monthStart: monthStart,
     sortedTx: sortedTx, balances: balances, holdings: holdings, netWorth: netWorth, txs: txs, txText: txText, summary: summary, byCategory: byCategory, byMethod: byMethod, dailyExpenses: dailyExpenses, series: series, yearSeries: yearSeries, realized: realized,
-    budgetStatus: budgetStatus, occurrences: occurrences, generateDue: generateDue, upcoming: upcoming, suggestedAmount: suggestedAmount, makeTxFromRec: makeTxFromRec, syncSystemRecurring: syncSystemRecurring
+    budgetStatus: budgetStatus, adjustBalance: adjustBalance, occurrences: occurrences, generateDue: generateDue, upcoming: upcoming, suggestedAmount: suggestedAmount, makeTxFromRec: makeTxFromRec, syncSystemRecurring: syncSystemRecurring
   };
 })();
 
@@ -1146,9 +1163,9 @@ var UI = (function () {
     var memo = t.memo || '';
     if (t.type === 'exp') { ic = M.catIcon(t.catId); n = memo || M.catLabel(t.catId); m = M.catLabel(t.catId) + ' · ' + M.methodLabel(t.acctId, t.methodId) + (t.original ? ' · ' + U.fmt(t.original) + ' 중 내 몫 · 나눔' : ''); a = '-' + U.fmt(t.amount) + (t.original ? '<small>' + U.fmt(t.original) + '</small>' : ''); cls = 'exp'; }
     else if (t.type === 'inc') { ic = M.catIcon(t.catId); n = memo || M.catLabel(t.catId); m = M.catLabel(t.catId) + ' · ' + M.methodLabel(t.acctId, null); a = '+' + U.fmt(t.amount); cls = 'inc'; }
-    else if (t.type === 'stock') { var s = M.stock(t.stock.stockId) || { name: '삭제된 종목', currency: 'KRW' }; ic = '📈'; n = memo || (s.name + ' ' + (t.stock.action === 'buy' ? '매수' : '매도')); m = (t.stock.action === 'buy' ? '매수' : '매도') + ' ' + t.stock.qty + '주 × ' + U.fmtFx(t.stock.price, s.currency) + (t.stock.rate ? ' @' + U.fmt(t.stock.rate) : '') + ' · ' + M.methodLabel(t.acctId); a = '↔ ' + U.fmt(t.amount); cls = 'transfer'; }
+    else if (t.type === 'stock') { var s = M.stock(t.stock.stockId) || { name: '삭제된 종목', currency: 'KRW' }; ic = '📈'; n = memo || (s.name + ' ' + (t.noCash ? '기초 보유' : t.stock.action === 'buy' ? '매수' : '매도')); m = (t.noCash ? '기초 보유' : t.stock.action === 'buy' ? '매수' : '매도') + ' ' + t.stock.qty + '주 × ' + U.fmtFx(t.stock.price, s.currency) + (t.stock.rate ? ' @' + U.fmt(t.stock.rate) : '') + (t.noCash ? ' · 계좌 잔액 변동 없음' : ' · ' + M.methodLabel(t.acctId)); a = '↔ ' + U.fmt(t.amount); cls = 'transfer'; }
     else { var f = M.acct(t.fromId), to = M.acct(t.toId); ic = t.repay ? '🤝' : (t.splitId ? '🤝' : '↔️'); n = memo || '이체'; m = (f ? f.name : '?') + ' → ' + (to ? to.name : '?'); a = '↔ ' + U.fmt(t.amount); cls = 'transfer'; }
-    if (t.fx && t.fx.amount) m += ' · ' + U.fmtFx(t.fx.amount, t.fx.currency) + (t.fx.rate ? ' @' + U.fmt(t.fx.rate * (U.CUR[t.fx.currency] || {}).per || t.fx.rate) : '');
+    if (t.fx && t.fx.amount) m += ' · ' + U.fmtFx(t.fx.amount, t.fx.currency) + (t.fx.rate ? ' @' + U.fmt(t.fx.rate * U.cur(t.fx.currency).per || t.fx.rate) : '');
     if (t.recurringId) m += ' · 반복';
     return h`<div class="tx ${cls === 'transfer' ? 'transfer' : ''}" data-tx="${t.id}" ${t.type === 'exp' && !t.splitId ? raw('data-nb="1"') : ''}><div class="ic">${ic}</div><div class="t"><div class="n">${n}</div><div class="m">${m}</div></div><div class="a num ${cls === 'transfer' ? '' : cls}">${raw(a)}</div></div>`;
   }
@@ -1271,6 +1288,7 @@ var TxSheet = (function () {
 
   function open(opts) {
     opts = opts || {};
+    if (opts.tx && opts.tx.noCash && opts.tx.stock) { UI.go('s-stock-edit', { id: opts.tx.stock.stockId }); return; }
     var edit = opts.tx ? U.clone(opts.tx) : null;
     var preset = opts.preset || {};
     var type = edit ? edit.type : (opts.type || 'exp');
@@ -1352,7 +1370,7 @@ var TxSheet = (function () {
         return 'KRW';
       }
       function updateUnit() {
-        var cur = currentCurrency(), c = U.CUR[cur] || U.CUR.KRW;
+        var cur = currentCurrency(), c = U.cur(cur);
         $('txUnit').textContent = cur === 'KRW' ? '' : c.sym; $('txUnitName').textContent = cur === 'KRW' ? '원' : '';
         var fx = $('txFx'); fx.hidden = true;
         if (type === 'exp' && cur !== 'KRW') {
@@ -1363,8 +1381,8 @@ var TxSheet = (function () {
         if (type === 'tr') {
           var from = M.acct($('txFrom').value), to = M.acct($('txTo').value);
           $('rowFxIn').hidden = !(to && M.isFx(to)); $('rowFxOut').hidden = !(from && M.isFx(from));
-          if (to && M.isFx(to)) { var fin = U.parseNum($('txFxIn').value); if (fin && amt()) { fx.hidden = false; fx.textContent = '환율 ' + U.fmtRate(amt() / fin, to.currency) + ' 로 기록됩니다'; } $('rowFxIn').querySelector('.k').textContent = '받는 ' + (U.CUR[to.currency] || {}).unit + ' 금액'; }
-          if (from && M.isFx(from)) { var bb = M.balances()[from.id], fo = U.parseNum($('txFxOut').value); if (bb) { fx.hidden = false; fx.textContent = (fo ? '≈ ' + U.fmt(fo * bb.avg) + '원 · ' : '') + '잔액 ' + U.fmtFx(bb.units, from.currency) + ' · 평균 환율 ' + U.fmtRate(bb.avg, from.currency); if (fo) { amount.value = U.fmt(fo * bb.avg); fmtAmountInput(); } } $('rowFxOut').querySelector('.k').textContent = '보내는 ' + (U.CUR[from.currency] || {}).unit + ' 금액'; }
+          if (to && M.isFx(to)) { var fin = U.parseNum($('txFxIn').value); if (fin && amt()) { fx.hidden = false; fx.textContent = '환율 ' + U.fmtRate(amt() / fin, to.currency) + ' 로 기록됩니다'; } $('rowFxIn').querySelector('.k').textContent = '받는 ' + U.cur(to.currency).unit + ' 금액'; }
+          if (from && M.isFx(from)) { var bb = M.balances()[from.id], fo = U.parseNum($('txFxOut').value); if (bb) { fx.hidden = false; fx.textContent = (fo ? '≈ ' + U.fmt(fo * bb.avg) + '원 · ' : '') + '잔액 ' + U.fmtFx(bb.units, from.currency) + ' · 평균 환율 ' + U.fmtRate(bb.avg, from.currency); if (fo) { amount.value = U.fmt(fo * bb.avg); fmtAmountInput(); } } $('rowFxOut').querySelector('.k').textContent = '보내는 ' + U.cur(from.currency).unit + ' 금액'; }
         }
         if (type === 'stock') {
           var s = M.stock($('stStock').value), q = U.parseNum($('stQty').value), px = U.parseNum($('stPrice').value), rate = s && s.currency !== 'KRW' ? U.parseNum($('stRate').value) : 1;
@@ -1395,6 +1413,8 @@ var TxSheet = (function () {
       amount.addEventListener('input', function () { fmtAmountInput(); custom = {}; updateUnit(); updateSplit(); });
       $('txPay').addEventListener('change', function () { amount.value = ''; fmtAmountInput(); updateUnit(); });
       ['txFrom', 'txTo', 'txFxIn', 'txFxOut', 'stStock', 'stQty', 'stPrice', 'stRate'].forEach(function (id) { $(id).addEventListener('input', updateUnit); $(id).addEventListener('change', updateUnit); });
+      function syncStockAcct() { var s = M.stock($('stStock').value); if (s && s.acctId && !edit) $('stAcct').value = s.acctId; }
+      $('stStock').addEventListener('change', syncStockAcct); syncStockAcct();
       $('stStock').addEventListener('change', function () {
         if ($('stStock').value === '__new') {
           newStock().then(function (s) {
@@ -1570,10 +1590,12 @@ var TxSheet = (function () {
     return UI.promptText('종목 이름', '', { placeholder: '예: 삼성전자' }).then(function (name) {
       if (!name || !name.trim()) return null;
       return UI.promptText('티커 또는 종목 코드 (선택)', '', { placeholder: '예: 005930, AAPL' }).then(function (ticker) {
-        return UI.pick('통화', Object.keys(U.CUR).map(function (c) { return { value: c, label: c + ' · ' + U.CUR[c].name }; }), 'KRW').then(function (cur) {
+        return UI.pick('통화', U.curCodes().slice(0, 16).map(function (c) { return { value: c, label: c + ' · ' + U.CUR[c].name }; }), 'KRW').then(function (cur) {
           if (!cur) return null;
-          var s = { id: U.uid(), name: name.trim(), ticker: (ticker || '').trim(), currency: cur, createdAt: U.today() };
-          Store.get().stocks.push(s); Store.save('stock'); return s;
+          var s = { id: U.uid(), name: name.trim(), ticker: (ticker || '').trim(), currency: cur, acctId: null, createdAt: U.today() };
+          var secs = Store.get().accounts.filter(function (x) { return !x.archived && !x.hidden && !M.isCredit(x) && !M.isRecv(x) && !M.isFx(x) && M.isSec(x); });
+          if (!secs.length) { Store.get().stocks.push(s); Store.save('stock'); return s; }
+          return UI.pick('어느 계좌에 있나요?', secs.map(function (x) { return { value: x.id, label: x.name }; }).concat([{ value: '', label: '나중에 정하기' }])).then(function (aid) { s.acctId = aid || null; Store.get().stocks.push(s); Store.save('stock'); return s; });
         });
       });
     });
@@ -1757,11 +1779,12 @@ var TxSheet = (function () {
 
           g.accts.forEach(function (a) {
             var b = bal[a.id] || { krw: 0, units: 0, avg: 0 }, sub = '';
-            if (M.isFx(a)) sub = U.fmtFx(b.units, a.currency) + ' · 평균 환율 ' + U.fmtRate(b.avg, a.currency);
+            if (M.isFx(a)) sub = '평균 환율 ' + U.fmtRate(b.avg, a.currency);
             else if (M.isCredit(a)) sub = (a.billingDay ? '매월 ' + a.billingDay + '일 결제' : '후불') + (b.krw < 0 ? ' · 갚을 금액' : '');
             else if (M.type(a).saving) sub = (a.monthlyAmt ? '매월 ' + U.fmt(a.monthlyAmt) : '') + (a.maturity ? ' · ' + a.maturity.slice(0, 7).replace('-', '년 ') + '월 만기' : '');
             else sub = (a.methods || []).filter(function (m) { return !m.hidden; }).map(function (m) { return m.name; }).join(', ');
-            acctHtml += h`<div class="acct tap" data-acct="${a.id}"><div><div class="n">${a.name}</div><div class="s">${sub}</div></div><div class="v num ${b.krw < 0 ? 'exp' : ''}">${U.fmt(b.krw)}</div></div>`;
+            var main = M.isFx(a) ? U.fmtFx(b.units, a.currency) + '<small>≈ ' + U.fmt(b.krw) + '원</small>' : U.fmt(b.krw);
+            acctHtml += h`<div class="acct tap" data-acct="${a.id}"><div><div class="n">${a.name}</div><div class="s">${sub}</div></div><div class="v num ${b.krw < 0 ? 'exp' : ''}">${raw(main)}</div></div>`;
           });
         });
         acctHtml += '</div>';
@@ -1769,7 +1792,7 @@ var TxSheet = (function () {
       var stockRows = st.stocks.filter(function (s) { return hold[s.id] && hold[s.id].qty > 0; });
       var stockHtml = stockRows.length ? '<div class="card list">' + stockRows.map(function (s) {
         var hd = hold[s.id], cur = hd.current != null ? '<span class="muted">현재가 ' + U.fmtFx(hd.price.price, s.currency) + ' · </span><span class="num ' + (hd.gain >= 0 ? 'inc' : 'exp') + '">' + (hd.gain >= 0 ? '+' : '') + U.fmt(hd.gain) + '</span>' : '<button type="button" data-price="' + s.id + '">현재가 입력</button>';
-        return h`<div class="stock"><div><div class="n">${s.name}${s.ticker ? raw(' <span class="muted" style="font-size:12px">' + U.esc(s.ticker) + '</span>') : ''}</div><div class="s">${hd.qty}주 · 평균 ${U.fmtFx(hd.avgPrice, s.currency)}${s.currency !== 'KRW' ? ' (환산 ' + U.fmt(hd.cost) + ')' : ''}</div></div><div><div class="v num">${U.fmt(hd.cost)}</div><div class="cur" data-price-wrap="${s.id}">${raw(cur)}</div></div></div>`;
+        return h`<div class="stock"><div><div class="n">${s.name}${s.ticker ? raw(' <span class="muted" style="font-size:12px">' + U.esc(s.ticker) + '</span>') : ''}</div><div class="s">${s.acctId && M.acct(s.acctId) ? M.acct(s.acctId).name + ' · ' : ''}${hd.qty}주 · 평균 ${U.fmtFx(hd.avgPrice, s.currency)}${s.currency !== 'KRW' ? ' (환산 ' + U.fmt(hd.cost) + ')' : ''}</div></div><div><div class="v num">${U.fmt(hd.cost)}</div><div class="cur" data-price-wrap="${s.id}">${raw(cur)}</div></div></div>`;
       }).join('') + '</div><p class="hint">현재가는 자동으로 받아오지 않습니다. 원할 때 직접 입력하면 평가손익이 표시되고, 비워두면 매입가로만 계산합니다. 현재가 줄을 누르면 다시 입력할 수 있습니다.</p>' : '<div class="card"><p class="hint" style="margin:0">보유 주식이 없습니다. + 버튼에서 "주식"으로 매수를 기록하면 여기에 보입니다.</p></div>';
       var recv = M.receivables(true), bal = nw.bal;
       return h`<div class="topline"><h1>자산</h1><span class="sub">${U.shortDate(U.today())} 기준</span></div>
@@ -1791,7 +1814,7 @@ var TxSheet = (function () {
     var s = M.stock(stockId), p = S().stockPrices[stockId] || {};
     var sh = UI.sheet(h`<p style="margin:4px 0 2px;font-size:15px;font-weight:600">${s.name} 현재가</p><p class="hint" style="margin:0 0 8px">평가액 계산에만 쓰이고, 매입 기록은 바뀌지 않습니다.</p>
       <div class="card form"><div class="field"><span class="k">현재가 (${s.currency})</span><span class="v"><input id="spPrice" type="text" inputmode="decimal" class="num" value="${p.price || ''}" placeholder="0"></span></div>
-      ${s.currency !== 'KRW' ? raw('<div class="field"><span class="k">환율 (원/' + U.esc((U.CUR[s.currency] || {}).unit || s.currency) + ')</span><span class="v"><input id="spRate" type="text" inputmode="decimal" class="num" value="' + (p.rate || '') + '" placeholder="예: 1460"></span></div>') : ''}
+      ${s.currency !== 'KRW' ? raw('<div class="field"><span class="k">환율 (원/' + U.esc(U.cur(s.currency).unit || s.currency) + ')</span><span class="v"><input id="spRate" type="text" inputmode="decimal" class="num" value="' + (p.rate || '') + '" placeholder="예: 1460"></span></div>') : ''}
       <div class="field"><span class="k">기준일</span><span class="v"><input id="spDate" type="date" value="${p.date || U.today()}"></span></div></div>
       <div class="confirm-actions"><button class="save small secondary" id="spClear">지우기</button><button class="save small" id="spSave">저장</button></div>`,
       { mount: function (root) {
@@ -2075,16 +2098,16 @@ var TxSheet = (function () {
         <div class="sec" style="margin-top:4px"><div class="sec-h"><h2>백업</h2><a href="#" data-go="s-backup">설정</a></div><div class="card"><div class="row"><div><div style="font-weight:500">${raw(bstat)}</div><div class="muted" style="font-size:12px;margin-top:2px">${bsub}</div></div></div>
           <div class="btnrow"><button class="save small secondary" id="btnBackupNow" ${Store.backupConfigured() ? '' : 'disabled'}>지금 백업</button><button class="save small secondary" data-go="s-backup">백업에서 복구</button></div></div></div>
         <div class="sec"><div class="sec-h"><h2>관리</h2></div><div class="card list">
-          <div class="srow tap" data-go="s-accounts"><div>계정<div class="d">${M.visibleAccounts().filter(function (a) { return !M.isRecv(a); }).map(function (a) { return a.name; }).join(', ') || '없음'}</div></div><span class="chev">›</span></div>
-          <div class="srow tap" data-go="s-categories"><div>카테고리<div class="d">지출 대분류 ${M.topCats('exp').length}개 · 소분류 ${M.catsOf('exp').length - M.topCats('exp').length}개 · 수입 ${M.catsOf('inc').length}개</div></div><span class="chev">›</span></div>
-          <div class="srow tap" data-go="s-owed"><div>받을 돈<div class="d">${recv.length ? recv.map(function (a) { return a.name + ' ' + U.fmt(bal[a.id].krw); }).join(' · ') : '없음'}</div></div><span class="chev">›</span></div>
-          <div class="srow tap" data-go="s-repeats"><div>반복 항목<div class="d">${st.recurring.length}개</div></div><span class="chev">›</span></div>
-          <div class="srow tap" data-go="s-budget"><div>예산<div class="d">${st.budgets.total ? '월 ' + U.fmt(st.budgets.total) + '원' : '전체 예산 없음'} · 분류 ${M.catsOf('exp').filter(function (c) { return c.budget > 0; }).length}개</div></div><span class="chev">›</span></div>
-          <div class="srow tap" data-go="s-stocks"><div>주식 종목<div class="d">${st.stocks.length}종목</div></div><span class="chev">›</span></div>
+          <div class="srow tap" data-go="s-accounts"><div>계정</div><span class="chev">›</span></div>
+          <div class="srow tap" data-go="s-categories"><div>카테고리</div><span class="chev">›</span></div>
+          <div class="srow tap" data-go="s-owed"><div>받을 돈</div><span class="chev">›</span></div>
+          <div class="srow tap" data-go="s-repeats"><div>반복 항목</div><span class="chev">›</span></div>
+          <div class="srow tap" data-go="s-budget"><div>예산</div><span class="chev">›</span></div>
+          <div class="srow tap" data-go="s-stocks"><div>주식 종목</div><span class="chev">›</span></div>
         </div></div>
         <div class="sec"><div class="sec-h"><h2>일반</h2></div><div class="card list">
-          <div class="srow tap" data-go="s-general"><div>월 시작일, 테마, 입력 기본값<div class="d">월 시작일 ${st.settings.monthStart}일 · ${{ system: '시스템', light: '밝게', dark: '어둡게' }[st.settings.theme] || '시스템'} 테마</div></div><span class="chev">›</span></div>
-          <div class="srow tap" data-go="s-data"><div>파일로 내보내기 / 불러오기<div class="d">JSON · 전체 기록 ${st.transactions.length}건</div></div><span class="chev">›</span></div>
+          <div class="srow tap" data-go="s-general"><div>월 시작일, 테마, 입력 기본값</div><span class="chev">›</span></div>
+          <div class="srow tap" data-go="s-data"><div>파일로 내보내기 / 불러오기</div><span class="chev">›</span></div>
         </div></div>
         <p class="hint" style="text-align:center">일상 가계부 · 데이터는 이 기기의 브라우저에 저장됩니다</p>`;
     },
@@ -2158,7 +2181,7 @@ var TxSheet = (function () {
   /* ================= 계정 ================= */
   function acctSub(a, b) {
     if (!b) return '';
-    if (M.isFx(a)) return U.fmtFx(b.units, a.currency) + ' · 환산 ' + U.fmt(b.krw);
+    if (M.isFx(a)) return '≈ ' + U.fmt(b.krw) + '원 · 평균 환율 ' + U.fmtRate(b.avg, a.currency);
     if (M.isCredit(a)) return b.krw < 0 ? '갚을 금액 ' + U.fmt(-b.krw) : '청구 없음';
     return '잔액 ' + U.fmt(b.krw);
   }
@@ -2170,7 +2193,7 @@ var TxSheet = (function () {
       out += '<div class="grp">' + U.esc((tg.type.icon || '') + ' ' + tg.type.name) + '</div><div class="card list">';
       tg.groups.forEach(function (g) {
         var sum = U.sum(g.accts, function (a) { return bal[a.id] ? bal[a.id].krw : 0; }), closed = !!col[g.key];
-        g.accts.forEach(function (a) { out += h`<div class="srow tap" ${raw(opts.rowAttr(a))} data-sort="${a.id}" data-sort-group="accts:${g.key}"><div>${a.name}<div class="d">${acctSub(a, bal[a.id])}</div></div><span class="num ${bal[a.id] && bal[a.id].krw < 0 ? 'exp' : ''}" style="font-weight:600">${bal[a.id] ? U.fmt(bal[a.id].krw) : ''}</span>${raw(opts.sortable ? UI.handle() : '')}</div>`; });
+        g.accts.forEach(function (a) { var b = bal[a.id]; out += h`<div class="srow tap" ${raw(opts.rowAttr(a))} data-sort="${a.id}" data-sort-group="accts:${g.key}"><div>${a.name}<div class="d">${acctSub(a, b)}</div></div><span class="num ${b && b.krw < 0 ? 'exp' : ''}" style="font-weight:600">${b ? (M.isFx(a) ? U.fmtFx(b.units, a.currency) : U.fmt(b.krw)) : ''}</span>${raw(opts.sortable ? UI.handle() : '')}</div>`; });
       });
       if (opts.addRow) out += opts.addRow(tg.type);
       out += '</div>';
@@ -2189,7 +2212,7 @@ var TxSheet = (function () {
       var others = st.accountTypes.filter(function (t) { return !usedTypes[t.id] && !t.receivable; });
       return UI.subhead('계정', 'more', { act: 'add', label: '추가' }) + (body || '<p class="empty">계정이 없습니다</p>') +
         (others.length ? '<div class="grp">아직 없는 종류</div><div class="card list">' + others.map(function (t) { return '<div class="srow sub add tap" data-addtype="' + t.id + '"><div>+ ' + U.esc((t.icon || '') + ' ' + t.name) + ' 추가</div></div>'; }).join('') + '</div>' : '') +
-        (hidden.length ? '<div class="grp muted">숨긴 계정</div><div class="card list">' + hidden.map(function (a) { return h`<div class="srow tap muted" data-go="s-account-edit" data-id="${a.id}"><div>${a.name}<div class="d">통계에서 제외 · ${acctSub(a, bal[a.id])}</div></div><span class="chev">›</span></div>`; }).join('') + '</div>' : '') +
+        (hidden.length ? '<div class="grp muted">비활성 계정</div><div class="card list">' + hidden.map(function (a) { return h`<div class="srow tap muted" data-go="s-account-edit" data-id="${a.id}"><div>${a.name}<div class="d">${acctSub(a, bal[a.id])} · 목록과 순자산에서 제외</div></div><button type="button" class="ghost" data-activate="${a.id}">활성화</button></div>`; }).join('') + '</div><p class="hint">비활성 계정은 입력 화면과 자산에 안 보이지만 기록과 잔액은 그대로 남습니다.</p>' : '') +
         '<div class="grp">계정 종류</div><div class="card list"><div class="srow tap" data-go="s-account-types"><div>종류 관리<div class="d">' + U.esc(st.accountTypes.map(function (t) { return t.name; }).join(', ')) + '</div></div><span class="chev">›</span></div></div>' +
         '<p class="hint">⠿ 를 끌어 순서를 바꿉니다. 입력 화면의 계정 목록도 이 순서를 따릅니다.</p>';
     },
@@ -2202,6 +2225,7 @@ var TxSheet = (function () {
       } });
       root.addEventListener('click', function (e) {
         var c = e.target.closest('[data-collapse]'); if (c) { var m = collapsedMap(); m[c.dataset.collapse] = !m[c.dataset.collapse]; Store.save('ui'); UI.refresh(); return; }
+        var act = e.target.closest('[data-activate]'); if (act) { e.stopPropagation(); var acc = M.acct(act.dataset.activate); if (acc) { acc.hidden = false; Store.save('acct'); UI.toast(acc.name + ' 활성화됨'); UI.refresh(); } return; }
         var ad = e.target.closest('[data-addtype]'); if (ad) { UI.go('s-account-edit', { typeId: ad.dataset.addtype }); return; }
         if (e.target.closest('[data-act="add"]')) {
           UI.pick('어떤 종류의 계정인가요?', S().accountTypes.filter(function (t) { return !t.receivable; }).map(function (t) { return { value: t.id, label: (t.icon || '') + ' ' + t.name, sub: t.kind === 'credit' ? '후불형 · 쓰면 갚을 돈이 쌓임' : '잔액형' }; })).then(function (tid) { if (tid) UI.go('s-account-edit', { typeId: tid }); });
@@ -2219,23 +2243,27 @@ var TxSheet = (function () {
       var txCount = a.id && !isNew ? st.transactions.filter(function (x) { return x.acctId === a.id || x.fromId === a.id || x.toId === a.id; }).length : 0;
       return UI.subhead(isNew ? (t.icon || '') + ' ' + t.name + ' 추가' : (t.icon || '') + ' ' + a.name, 's-accounts', { act: 'save', label: '저장' }) +
         '<div class="card form">' + fld('이름', '<input id="aName" type="text" placeholder="' + (credit ? '예: 현대카드' : t.fx ? '예: 트래블월렛 USD' : '예: 주거래') + '" value="' + U.esc(a.name) + '">') +
-        (t.fx ? fld('통화', sel('aCur', Object.keys(U.CUR).filter(function (c) { return c !== 'KRW'; }).map(function (c) { return { value: c, label: c + ' · ' + U.CUR[c].name }; }), a.currency)) : '') +
+        (t.fx ? fld('통화', sel('aCur', U.curCodes().filter(function (c) { return c !== 'KRW'; }).map(function (c) { return { value: c, label: c + ' · ' + U.CUR[c].name }; }).concat(U.curCodes().indexOf(a.currency) < 0 ? [{ value: a.currency, label: a.currency }] : [], [{ value: '__other', label: '목록에 없는 통화 코드 직접 입력…' }]), a.currency)) : '') +
         (credit ? '' : fld('시작 잔액' + (t.fx ? ' (' + a.currency + ')' : ''), '<input id="aInit" type="text" inputmode="decimal" class="num" value="' + (a.initBalance ? (t.fx ? a.initBalance : U.fmt(a.initBalance)) : '') + '" placeholder="0">')) +
-        (t.fx ? fld('시작 잔액 환율', '<input id="aInitRate" type="text" inputmode="decimal" class="num" value="' + (a.initRate || '') + '" placeholder="원/' + U.esc((U.CUR[a.currency] || {}).unit || '') + '">') : '') +
+        (t.fx ? fld('시작 잔액 환율', '<input id="aInitRate" type="text" inputmode="decimal" class="num" value="' + (a.initRate || '') + '" placeholder="원/' + U.esc(U.cur(a.currency).unit || '') + '">') : '') +
         fld('시작일', '<input id="aStart" type="date" value="' + (a.startDate || U.today()) + '">') + '</div>' +
+        (isNew || credit ? '' : (function () { var b = M.balances()[a.id] || { krw: 0, units: 0 }; return '<div class="grp">현재 잔액</div><div class="card form">' + fld('계산된 잔액', '<span class="num">' + (t.fx ? U.fmtFx(b.units, a.currency) + ' <span class="muted">≈ ' + U.fmt(b.krw) + '원</span>' : U.fmt(b.krw)) + '</span>') + '<div class="field"><span class="k">실제 잔액과 다르면</span><span class="v"><button type="button" class="ghost" id="aAdjust">잔액 맞추기</button></span></div></div><p class="hint">실제 잔액을 넣으면 차액만큼 "잔액 맞춤" 내역이 생겨 계산된 잔액이 맞춰집니다. 기록이 없는 계정은 시작 잔액을 고치는 게 더 깔끔합니다.</p>'; })()) +
 
         (credit ? '<div class="grp">신용카드 설정</div><div class="card form">' + fld('결제일', sel('aBillDay', dayItems(), a.billingDay || 14)) + fld('결제 계좌', sel('aPayFrom', others.map(function (x) { return { value: x.id, label: (x.group ? x.group + ' · ' : '') + x.name }; }), a.payFromId, '선택')) + tog('aAutoBill', a.autoBill !== false, '결제일에 이체 항목 자동 생성') + '</div><p class="hint">결제일이 되면 "결제 계좌 → 이 카드" 이체가 금액 비워진 채로 홈 일정에 표시됩니다. 청구서를 보고 금액만 채우면 됩니다.</p>' : '') +
         (t.saving ? '<div class="grp">납입 설정</div><div class="card form">' + fld('만기일', '<input id="aMaturity" type="date" value="' + (a.maturity || '') + '">') + fld('월 납입액', '<input id="aMonthly" type="text" inputmode="numeric" class="num" value="' + (a.monthlyAmt ? U.fmt(a.monthlyAmt) : '') + '" placeholder="0">') + fld('납입일', sel('aPayDay', dayItems(), a.payDay || 25)) + fld('출금 통장', sel('aPayFrom', others.map(function (x) { return { value: x.id, label: (x.group ? x.group + ' · ' : '') + x.name }; }), a.payFromId, '선택')) + tog('aAutoDep', a.autoDeposit !== false, '납입일에 이체 자동 생성') + '</div><p class="hint">납입일마다 "출금 통장 → 이 계정" 이체가 자동으로 추가됩니다. 지출이 아니라 자산 이동이라 월 지출 통계에는 잡히지 않습니다.</p>' : '') +
         (hasMethods ? '<div class="grp">결제 수단</div><div class="card list" id="aMethods">' + methodsHtml(a.methods) + '</div><p class="hint">결제 수단은 이름표일 뿐이고 돈은 전부 이 계정에서 빠집니다. 체크카드, 계좌이체, 페이 등을 등록하세요.</p>' : '') +
-        '<div class="grp">기타</div><div class="card form">' + tog('aHidden', a.hidden, '통계에서 숨기기') + '</div>' +
-        (isNew ? '' : '<button type="button" class="danger" id="aDelete">' + (txCount ? '계정 삭제 (내역 ' + txCount + '건)' : '계정 삭제') + '</button>' + (txCount ? '<p class="hint">내역이 있는 계정은 삭제 대신 숨기기를 권장합니다. 삭제하면 그 내역도 함께 지워집니다.</p>' : ''));
+        '<div class="grp">기타</div><div class="card form">' + tog('aHidden', a.hidden, '비활성화') + '</div><p class="hint">비활성화하면 입력 화면, 자산, 순자산에서 빠집니다. 기록은 남고, 계정 관리의 "비활성 계정"에서 다시 켤 수 있습니다.</p>' +
+        (isNew ? '' : '<button type="button" class="danger" id="aDelete">' + (txCount ? '계정 삭제 (내역 ' + txCount + '건)' : '계정 삭제') + '</button>' + (txCount ? '<p class="hint">내역이 있는 계정은 삭제 대신 비활성화를 권장합니다. 삭제하면 그 내역도 함께 지워집니다.</p>' : ''));
     },
     mount: function (root, p) {
       var st = S(), a = p.id ? M.acct(p.id) : null, isNew = !a, t = a ? M.type(a) : M.typeOf(p.typeId);
       var draft = a || (tmp && tmp.typeId === t.id ? tmp : { id: U.uid(), typeId: t.id, group: p.group || '', currency: t.fx ? 'USD' : 'KRW', methods: t.id === 't_bank' ? [{ id: U.uid(), name: '체크카드', icon: '🪪' }, { id: U.uid(), name: '계좌이체', icon: '↔️' }] : [], startDate: U.today() });
       bindToggles(root);
       function keep() { draft.name = val('aName', root); if (U.el('#aCur', root)) draft.currency = U.el('#aCur', root).value; if (isNew) tmp = draft; }
-      var curSel = U.el('#aCur', root); if (curSel) curSel.addEventListener('change', function () { keep(); if (!isNew) Store.save('acct'); UI.refresh(); });
+      var curSel = U.el('#aCur', root); if (curSel) curSel.addEventListener('change', function () {
+        if (curSel.value === '__other') { UI.promptText('통화 코드 (영문 3자)', '', { placeholder: '예: GEL' }).then(function (code) { code = (code || '').trim().toUpperCase(); if (!/^[A-Z]{3}$/.test(code)) { UI.toast('영문 3자 코드를 넣어주세요'); curSel.value = draft.currency; return; } U.cur(code); draft.currency = code; keep(); if (!isNew) { a.currency = code; Store.save('acct'); } UI.refresh(); }); return; }
+        keep(); if (!isNew) Store.save('acct'); UI.refresh();
+      });
       UI.sortable(root, { handle: '.drag', item: '[data-sort]', onEnd: function (ids) { var mm = U.by(draft.methods); draft.methods = ids.map(function (id) { return mm[id]; }).filter(Boolean); keep(); if (!isNew) Store.save('acct'); UI.refresh(); } });
       root.addEventListener('click', function (e) {
         var tgt = e.target;
@@ -2244,6 +2272,14 @@ var TxSheet = (function () {
         if (tgt.dataset.mdel) { var used = st.transactions.some(function (x) { return x.methodId === tgt.dataset.mdel; }); if (used) { UI.toast('사용한 내역이 있어 삭제 대신 숨기기를 쓰세요'); return; } draft.methods = draft.methods.filter(function (x) { return x.id !== tgt.dataset.mdel; }); keep(); if (!isNew) Store.save('acct'); UI.refresh(); return; }
         var mn = tgt.closest('.mName'); if (mn) { var mm = U.by(draft.methods)[mn.dataset.m]; UI.promptText('이름 변경', mm.name).then(function (nm) { if (nm && nm.trim()) { mm.name = nm.trim(); keep(); if (!isNew) Store.save('acct'); UI.refresh(); } }); return; }
         if (tgt.closest('[data-act="save"]')) { save(); return; }
+        if (tgt.id === 'aAdjust') {
+          UI.promptNumber('실제 잔액' + (t.fx ? ' (' + a.currency + ')' : ' (원)'), Math.round((M.balances()[a.id] || { units: 0, krw: 0 })[t.fx ? 'units' : 'krw'] * 100) / 100).then(function (v) {
+            if (v == null) return; var tx = M.adjustBalance(a, v, U.today());
+            if (!tx) { UI.toast('이미 같은 잔액입니다'); return; }
+            Store.save('tx'); UI.toast((tx.type === 'inc' ? '+' : '-') + U.fmt(tx.amount) + '원 잔액 맞춤 기록됨'); UI.refresh();
+          });
+          return;
+        }
         if (tgt.id === 'aDelete') {
           UI.confirm('이 계정과 관련 내역을 모두 삭제합니다. 되돌릴 수 없습니다.', { ok: '삭제', danger: true }).then(function (yes) {
             if (!yes) return;
@@ -2515,7 +2551,7 @@ var TxSheet = (function () {
     render: function () {
       var st = S(), hold = M.holdings();
       return UI.subhead('주식 종목', 'more', { act: 'add', label: '추가' }) +
-        (st.stocks.length ? '<div class="card list">' + st.stocks.map(function (s) { var hd = hold[s.id] || { qty: 0 }; return h`<div class="srow tap" data-go="s-stock-edit" data-id="${s.id}"><div>${s.name}<div class="d">${s.ticker ? s.ticker + ' · ' : ''}${s.currency}${hd.qty ? ' · ' + hd.qty + '주 · 평균 ' + U.fmtFx(hd.avgPrice, s.currency) : ' · 보유 없음'}</div></div><span class="chev">›</span></div>`; }).join('') + '</div>' : '<p class="empty">종목이 없습니다. 매수를 기록할 때 "새 종목"으로도 만들 수 있습니다.</p>') +
+        (st.stocks.length ? '<div class="card list">' + st.stocks.map(function (s) { var hd = hold[s.id] || { qty: 0 }; return h`<div class="srow tap" data-go="s-stock-edit" data-id="${s.id}"><div>${s.name}<div class="d">${s.ticker ? s.ticker + ' · ' : ''}${s.currency}${s.acctId && M.acct(s.acctId) ? ' · ' + M.acct(s.acctId).name : ''}${hd.qty ? ' · ' + hd.qty + '주 · 평균 ' + U.fmtFx(hd.avgPrice, s.currency) : ' · 보유 없음'}</div></div><span class="chev">›</span></div>`; }).join('') + '</div>' : '<p class="empty">종목이 없습니다. 매수를 기록할 때 "새 종목"으로도 만들 수 있습니다.</p>') +
         '<p class="hint">보유 수량과 평균 단가는 매수·매도 내역으로 자동 계산됩니다. 이미 가진 주식은 매수 내역으로 한 번 넣어주세요.</p>';
     },
     mount: function (root) { goBinder(root); root.addEventListener('click', function (e) { if (e.target.closest('[data-act="add"]')) TxSheet.newStock().then(function (s) { if (s) UI.refresh(); }); }); }
@@ -2523,21 +2559,34 @@ var TxSheet = (function () {
   UI.register('s-stock-edit', {
     tab: 'more', noFab: true,
     render: function (p) {
-      var st = S(), s = M.stock(p.id), hd = M.holdings()[s.id], pr = st.stockPrices[s.id] || {}, n = st.transactions.filter(function (t) { return t.stock && t.stock.stockId === s.id; }).length;
+      var st = S(), s = M.stock(p.id), hd = M.holdings()[s.id], pr = st.stockPrices[s.id] || {}, n = st.transactions.filter(function (t) { return t.stock && t.stock.stockId === s.id && !t.noCash; }).length;
+      var init = st.transactions.filter(function (t) { return t.noCash && t.stock && t.stock.stockId === s.id; })[0];
+      var secAccts = st.accounts.filter(function (x) { return !x.archived && !M.isCredit(x) && !M.isRecv(x) && !M.isFx(x); });
       return UI.subhead('종목 편집', 's-stocks', { act: 'save', label: '저장' }) +
-        '<div class="card form">' + fld('종목명', '<input id="sName" type="text" value="' + U.esc(s.name) + '">') + fld('티커 / 코드', '<input id="sTicker" type="text" value="' + U.esc(s.ticker || '') + '" placeholder="예: 005930">') + fld('통화', sel('sCur', Object.keys(U.CUR).map(function (c) { return { value: c, label: c + ' · ' + U.CUR[c].name }; }), s.currency)) + '</div>' +
-        '<div class="grp">보유</div><div class="card form">' + fld('수량', '<span class="num">' + hd.qty + '주</span>') + fld('평균 단가', '<span class="num">' + U.fmtFx(hd.avgPrice, s.currency) + '</span>') + fld('매입 금액', '<span class="num">' + U.fmt(hd.cost) + '</span>') + fld('실현 손익 (누적)', '<span class="num ' + (hd.realized >= 0 ? 'inc' : 'exp') + '">' + (hd.realized >= 0 ? '+' : '') + U.fmt(hd.realized) + '</span>') + '</div>' +
+        '<div class="card form">' + fld('종목명', '<input id="sName" type="text" value="' + U.esc(s.name) + '">') + fld('티커 / 코드', '<input id="sTicker" type="text" value="' + U.esc(s.ticker || '') + '" placeholder="예: 005930">') + fld('통화', sel('sCur', U.curCodes().map(function (c) { return { value: c, label: c + ' · ' + U.CUR[c].name }; }), s.currency)) + fld('계좌', sel('sAcct', secAccts.map(function (x) { return { value: x.id, label: x.name }; }), s.acctId, '선택 안 함')) + '</div>' +
+        '<p class="hint">계좌는 매수·매도를 기록할 때 기본으로 잡히고, 자산 화면에 함께 표시됩니다.</p>' +
+        '<div class="grp">보유 현황</div><div class="card form">' + fld('수량', '<span class="num">' + hd.qty + '주</span>') + fld('평균 단가', '<span class="num">' + U.fmtFx(hd.avgPrice, s.currency) + '</span>') + fld('매입 금액', '<span class="num">' + U.fmt(hd.cost) + '</span>') + fld('실현 손익 (누적)', '<span class="num ' + (hd.realized >= 0 ? 'inc' : 'exp') + '">' + (hd.realized >= 0 ? '+' : '') + U.fmt(hd.realized) + '</span>') + '</div>' +
+        '<p class="hint">보유 현황은 아래 기초 보유와 매수·매도 내역으로 계산됩니다.</p>' +
+        '<div class="grp">기초 보유 <span class="muted" style="font-weight:400">· 이미 가지고 있던 주식</span></div><div class="card form">' + fld('수량', '<input id="sInitQty" type="text" inputmode="decimal" class="num" value="' + (init ? init.stock.qty : '') + '" placeholder="0">') + fld('평균 단가 (' + s.currency + ')', '<input id="sInitPrice" type="text" inputmode="decimal" class="num" value="' + (init ? init.stock.price : '') + '" placeholder="0">') + (s.currency !== 'KRW' ? fld('매입 환율', '<input id="sInitRate" type="text" inputmode="decimal" class="num" value="' + (init && init.stock.rate ? init.stock.rate : '') + '" placeholder="예: 1460">') : '') + fld('기준일', '<input id="sInitDate" type="date" value="' + (init ? init.date : U.today()) + '">') + '</div>' +
+        '<p class="hint">앱을 쓰기 전부터 갖고 있던 수량과 평균 단가를 한 번 넣는 곳입니다. 계좌 잔액은 바뀌지 않습니다. 이후 사고파는 건 + › 주식으로 기록하세요.</p>' +
         '<div class="grp">현재가 (선택)</div><div class="card form">' + fld('현재가 (' + s.currency + ')', '<input id="sPrice" type="text" inputmode="decimal" class="num" value="' + (pr.price || '') + '" placeholder="비워두면 매입가 기준">') + (s.currency !== 'KRW' ? fld('환율', '<input id="sRate" type="text" inputmode="decimal" class="num" value="' + (pr.rate || '') + '" placeholder="예: 1460">') : '') + fld('기준일', '<input id="sDate" type="date" value="' + (pr.date || U.today()) + '">') + '</div>' +
-        '<div class="grp">거래 내역</div>' + UI.txList(M.txs({ q: '' }).filter(function (t) { return t.stock && t.stock.stockId === s.id; }), { empty: '거래 내역이 없습니다' }) +
+        '<div class="grp">거래 내역</div>' + UI.txList(M.txs({ q: '' }).filter(function (t) { return t.stock && t.stock.stockId === s.id && !t.noCash; }), { empty: '거래 내역이 없습니다' }) +
         (n ? '<p class="hint">거래 내역이 있는 종목은 삭제할 수 없습니다.</p>' : '<button type="button" class="danger" id="sDelete">종목 삭제</button>');
     },
     mount: function (root, p) {
       var st = S(), s = M.stock(p.id);
       root.addEventListener('click', function (e) {
         if (e.target.closest('[data-act="save"]')) {
-          s.name = val('sName', root) || s.name; s.ticker = val('sTicker', root); s.currency = val('sCur', root);
+          s.name = val('sName', root) || s.name; s.ticker = val('sTicker', root); s.currency = val('sCur', root); s.acctId = val('sAcct', root) || null;
           var price = U.parseNum(val('sPrice', root)), rate = s.currency !== 'KRW' ? U.parseNum(val('sRate', root)) : 1;
           if (price && rate) st.stockPrices[s.id] = { price: price, rate: rate, date: val('sDate', root) || U.today() }; else delete st.stockPrices[s.id];
+          /* 기초 보유 */
+          var iq = U.parseNum(val('sInitQty', root)), ip = U.parseNum(val('sInitPrice', root)), ir = s.currency !== 'KRW' ? U.parseNum(val('sInitRate', root)) : 1, idt = val('sInitDate', root) || U.today();
+          var init = st.transactions.filter(function (t) { return t.noCash && t.stock && t.stock.stockId === s.id; })[0];
+          if (iq > 0 && ip > 0 && (s.currency === 'KRW' || ir > 0)) {
+            if (!init) { init = { id: U.uid(), type: 'stock', noCash: true, createdAt: '0', memo: s.name + ' 기초 보유' }; st.transactions.push(init); }
+            init.date = idt; init.acctId = null; init.amount = Math.round(iq * ip * ir); init.stock = { stockId: s.id, action: 'buy', qty: iq, price: ip, rate: s.currency !== 'KRW' ? ir : null };
+          } else if (init) st.transactions = st.transactions.filter(function (t) { return t !== init; });
           Store.save('stock'); UI.back(); return;
         }
         if (e.target.id === 'sDelete') { st.stocks = st.stocks.filter(function (x) { return x.id !== s.id; }); delete st.stockPrices[s.id]; Store.save('stock'); UI.back(); return; }
