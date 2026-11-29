@@ -523,7 +523,7 @@ var Store = (function () {
       version: 1,
       settings: {
         monthStart: 1, weekStart: 0, theme: 'system', hideIncomeHome: true, calendarAmounts: true,
-        defaultMethod: null, keepSheetOpen: false, settleAccount: '', roundUnit: 1000, collapsed: {},
+        defaultMethod: null, lastPayKind: 'card', keepSheetOpen: false, settleAccount: '', roundUnit: 1000, collapsed: {},
         backup: { url: '', key: BACKUP_SECRET, auto: true, mode: 'change', lastAt: null, lastCount: 0, status: '' }
       },
       budgets: { total: 0, alert80: true, carry: false },
@@ -531,7 +531,7 @@ var Store = (function () {
       accounts: [
         { id: 'a_cash', name: '현금', typeId: 't_cash', icon: '💵', currency: 'KRW', initBalance: 0, startDate: t, hidden: false, methods: [] },
         { id: 'a_bank', name: '주거래 통장', typeId: 't_bank', icon: '🏦', currency: 'KRW', initBalance: 0, startDate: t, hidden: false,
-          methods: [{ id: 'm_debit', name: '체크카드', icon: '🪪', hidden: false }, { id: 'm_transfer', name: '계좌이체', icon: '↔️', hidden: false }] }
+          methods: [{ id: 'm_debit', name: '체크카드', icon: '🪪', kind: 'card', hidden: false }, { id: 'm_transfer', name: '계좌이체', icon: '↔️', kind: 'pay', hidden: false }] }
       ],
       categories: defaultCategories(),
       recurring: [],
@@ -557,7 +557,7 @@ var Store = (function () {
     /* 기본 종류가 빠져 있으면 보충 */
     var have = U.by(s.accountTypes);
     d.accountTypes.forEach(function (t) { if (!have[t.id]) s.accountTypes.push(t); });
-    s.accounts.forEach(function (a) { if (!a.methods) a.methods = []; if (!a.currency) a.currency = 'KRW'; });
+    s.accounts.forEach(function (a) { if (!a.methods) a.methods = []; if (!a.currency) a.currency = 'KRW'; a.methods.forEach(function (m) { if (!m.kind) m.kind = /카드/.test(m.name) ? 'card' : 'pay'; }); });
     var haveCat = U.by(s.categories); d.categories.forEach(function (c) { if (!haveCat[c.id] && (c.id === 'i_settle' || c.id === 'c_loss')) s.categories.push(c); });
     return s;
   }
@@ -681,17 +681,20 @@ var M = (function () {
     var m = method(a, mid); return m ? m.name + ' (' + a.name + ')' : a.name;
   }
   function visibleAccounts() { return S().accounts.filter(function (a) { return !a.hidden && !a.archived; }); }
-  /* 결제 수단 목록 (지출용) */
+  /* 결제 수단 목록 (지출용): 현금 · 체크카드/계좌이체 · 신용카드 · 외화 지갑만. 통장 자체, 증권, 적금, 받을 돈은 제외 */
   function paymentOptions() {
-    var out = [];
+    var out = [], ORDER = ['현금', '체크카드', '신용카드', '외화 지갑', '페이 · 계좌이체', '페이 · 충전'];
     visibleAccounts().forEach(function (a) {
-      if (isRecv(a)) return;
+      var t = type(a) || {};
+      if (isRecv(a) || t.saving || t.securities) return;
+      if (isCredit(a)) { out.push({ value: a.id + '|', label: a.name, acctId: a.id, methodId: null, currency: a.currency, group: '신용카드', kind: 'card' }); return; }
+      if (isFx(a)) { out.push({ value: a.id + '|', label: a.name, acctId: a.id, methodId: null, currency: a.currency, group: '외화 지갑', kind: 'card' }); return; }
       var ms = (a.methods || []).filter(function (m) { return !m.hidden; });
-      var grp = (type(a) || {}).name || '';
-      if (ms.length) ms.forEach(function (m) { out.push({ value: a.id + '|' + m.id, label: a.name + ' · ' + m.name, acctId: a.id, methodId: m.id, currency: a.currency, group: grp }); });
-      else out.push({ value: a.id + '|', label: a.name, acctId: a.id, methodId: null, currency: a.currency, group: grp });
+      if (ms.length) ms.forEach(function (m) { var k = m.kind === 'pay' ? 'pay' : 'card'; out.push({ value: a.id + '|' + m.id, label: m.name + ' (' + a.name + ')', acctId: a.id, methodId: m.id, currency: a.currency, group: k === 'pay' ? '페이 · 계좌이체' : '체크카드', kind: k }); });
+      else if (t.id === 't_cash') out.push({ value: a.id + '|', label: a.name, acctId: a.id, methodId: null, currency: a.currency, group: '현금', kind: 'cash' });
+      else if (!t.builtin) out.push({ value: a.id + '|', label: a.name, acctId: a.id, methodId: null, currency: a.currency, group: '페이 · 충전', kind: 'pay' });
     });
-    return out;
+    return U.sortBy(out, function (o) { var i = ORDER.indexOf(o.group); return (i < 0 ? 9 : i) * 1000 + out.indexOf(o); });
   }
   function depositOptions() { return visibleAccounts().filter(function (a) { return !isCredit(a) && !isRecv(a); }); }
   function transferOptions() { return visibleAccounts(); }
@@ -1303,7 +1306,8 @@ var TxSheet = (function () {
       '<div class="amount"><div class="v num"><span class="unit" id="txUnit"></span><input id="txAmount" type="text" inputmode="decimal" placeholder="0" aria-label="금액"><small id="txUnitName">원</small></div><div class="fx" id="txFx" hidden></div></div>' +
       fld('날짜', '<input id="txDate" type="date" value="' + date + '">') +
       /* 지출 */
-      fld('결제 수단', '<select id="txPay">' + optPay(pay, defaultPay) + '</select><span class="chev">›</span>', 'rowPay') +
+      '<div class="field" id="rowPayKind"><span class="k">결제</span><span class="v"><span class="seg small" id="payKind"><button type="button" data-k="cash">현금</button><button type="button" data-k="card">카드</button><button type="button" data-k="pay">페이</button></span></span></div>' +
+      fld('결제 수단', '<select id="txPay"></select><span class="chev">›</span>', 'rowPay') +
       fld('분류', '<select id="txCat">' + optCats('exp', edit ? edit.catId : preset.catId) + '</select><span class="chev">›</span>', 'rowCat') +
       /* 수입 */
       fld('입금 계정', '<select id="txDep">' + optAccts(dep, edit ? edit.acctId : preset.acctId) + '</select><span class="chev">›</span>', 'rowDep') +
@@ -1364,6 +1368,15 @@ var TxSheet = (function () {
         amount.style.width = Math.max(2.2, amount.value.length + 0.8) + 'ch';
       }
       function payOpt() { var o = $('txPay').options[$('txPay').selectedIndex]; return o ? { acctId: o.value.split('|')[0], methodId: o.value.split('|')[1] || null, currency: o.dataset.cur } : null; }
+      var defOpt = pay.filter(function (p) { return p.value === defaultPay; })[0];
+      var payKind = defOpt ? defOpt.kind : (st.settings.lastPayKind || 'card');
+      function drawPay(keep) {
+        var list = pay.filter(function (p) { return p.kind === payKind; }), sel = $('txPay'), prev = keep ? sel.value : defaultPay;
+        U.els('#payKind button', root).forEach(function (b) { b.classList.toggle('on', b.dataset.k === payKind); });
+        sel.innerHTML = list.length ? optPay(list, list.some(function (p) { return p.value === prev; }) ? prev : list[0].value) : '<option value="">등록된 수단 없음</option>';
+      }
+      U.els('#payKind button', root).forEach(function (b) { b.addEventListener('click', function () { payKind = b.dataset.k; drawPay(false); amount.value = ''; fmtAmountInput(); updateUnit(); }); });
+      drawPay(false);
       function currentCurrency() {
         if (type === 'exp') { var p = payOpt(); return p ? p.currency : 'KRW'; }
         if (type === 'stock') { var s = M.stock($('stStock').value); return s ? s.currency : 'KRW'; }
@@ -1396,7 +1409,7 @@ var TxSheet = (function () {
       }
       function showType() {
         typeBtns.forEach(function (b) { b.classList.toggle('on', b.dataset.type === type); });
-        $('rowPay').hidden = type !== 'exp'; $('rowCat').hidden = type !== 'exp' || owedOn;
+        $('rowPay').hidden = type !== 'exp'; $('rowPayKind').hidden = type !== 'exp'; $('rowCat').hidden = type !== 'exp' || owedOn;
         $('rowDep').hidden = type !== 'inc'; $('rowCatInc').hidden = type !== 'inc' || owedOn;
         $('rowFrom').hidden = type !== 'tr'; $('rowTo').hidden = type !== 'tr'; $('rowFxIn').hidden = true; $('rowFxOut').hidden = true;
         $('stockBox').hidden = type !== 'stock';
@@ -1522,7 +1535,8 @@ var TxSheet = (function () {
         var a = amt(), memo = $('txMemo').value.trim(), now = new Date().toISOString(), made = [];
         function base(extra) { return Object.assign({ id: U.uid(), date: d, memo: memo, createdAt: now }, extra); }
         if (type === 'exp') {
-          var p = payOpt(); if (!p) { UI.toast('결제 수단을 먼저 만들어주세요'); return; }
+          var p = payOpt(); if (!p || !p.acctId) { UI.toast('이 묶음에 등록된 결제 수단이 없어요. 계정 설정에서 추가하세요'); return; }
+          st.settings.lastPayKind = payKind;
           if (!a) { amount.focus(); UI.toast('금액을 입력하세요'); return; }
           var t = base({ type: 'exp', catId: $('txCat').value, acctId: p.acctId, methodId: p.methodId, amount: Math.round(a) });
           if (p.currency !== 'KRW') { var b = M.balances()[p.acctId], rate = b && b.avg ? b.avg : 0; if (!rate) { UI.toast('이 지갑에 충전 기록이 없어 환율을 알 수 없습니다. 먼저 이체로 충전하세요'); return; } t.fx = { amount: a, currency: p.currency, rate: rate }; t.amount = Math.round(a * rate); }
@@ -2109,7 +2123,7 @@ var TxSheet = (function () {
           <div class="srow tap" data-go="s-general"><div>월 시작일, 테마, 입력 기본값</div><span class="chev">›</span></div>
           <div class="srow tap" data-go="s-data"><div>파일로 내보내기 / 불러오기</div><span class="chev">›</span></div>
         </div></div>
-        <p class="hint" style="text-align:center">일상 가계부 · 빌드 1129-2002 · 데이터는 이 기기의 브라우저에 저장됩니다</p>`;
+        <p class="hint" style="text-align:center">일상 가계부 · 빌드 1129-2007 · 데이터는 이 기기의 브라우저에 저장됩니다</p>`;
     },
     mount: function (root) {
       goBinder(root);
@@ -2251,7 +2265,7 @@ var TxSheet = (function () {
 
         (credit ? '<div class="grp">신용카드 설정</div><div class="card form">' + fld('결제일', sel('aBillDay', dayItems(), a.billingDay || 14)) + fld('결제 계좌', sel('aPayFrom', others.map(function (x) { return { value: x.id, label: (x.group ? x.group + ' · ' : '') + x.name }; }), a.payFromId, '선택')) + tog('aAutoBill', a.autoBill !== false, '결제일에 이체 항목 자동 생성') + '</div><p class="hint">결제일이 되면 "결제 계좌 → 이 카드" 이체가 금액 비워진 채로 홈 일정에 표시됩니다. 청구서를 보고 금액만 채우면 됩니다.</p>' : '') +
         (t.saving ? '<div class="grp">납입 설정</div><div class="card form">' + fld('만기일', '<input id="aMaturity" type="date" value="' + (a.maturity || '') + '">') + fld('월 납입액', '<input id="aMonthly" type="text" inputmode="numeric" class="num" value="' + (a.monthlyAmt ? U.fmt(a.monthlyAmt) : '') + '" placeholder="0">') + fld('납입일', sel('aPayDay', dayItems(), a.payDay || 25)) + fld('출금 통장', sel('aPayFrom', others.map(function (x) { return { value: x.id, label: (x.group ? x.group + ' · ' : '') + x.name }; }), a.payFromId, '선택')) + tog('aAutoDep', a.autoDeposit !== false, '납입일에 이체 자동 생성') + '</div><p class="hint">납입일마다 "출금 통장 → 이 계정" 이체가 자동으로 추가됩니다. 지출이 아니라 자산 이동이라 월 지출 통계에는 잡히지 않습니다.</p>' : '') +
-        (hasMethods ? '<div class="grp">결제 수단</div><div class="card list" id="aMethods">' + methodsHtml(a.methods) + '</div><p class="hint">결제 수단은 이름표일 뿐이고 돈은 전부 이 계정에서 빠집니다. 체크카드, 계좌이체, 페이 등을 등록하세요.</p>' : '') +
+        (hasMethods ? '<div class="grp">결제 수단</div><div class="card list" id="aMethods">' + methodsHtml(a.methods) + '</div><p class="hint">결제 수단은 이름표일 뿐이고 돈은 전부 이 계정에서 빠집니다. 종류 표시를 누르면 카드와 페이 · 이체 사이를 바꿀 수 있고, 지출 입력에서 현금 / 카드 / 페이로 나뉘어 보입니다.</p>' : '') +
         '<div class="grp">기타</div><div class="card form">' + tog('aHidden', a.hidden, '비활성화') + '</div><p class="hint">비활성화하면 입력 화면, 자산, 순자산에서 빠집니다. 기록은 남고, 계정 관리의 "비활성 계정"에서 다시 켤 수 있습니다.</p>' +
         (isNew ? '' : '<button type="button" class="danger" id="aDelete">' + (txCount ? '계정 삭제 (내역 ' + txCount + '건)' : '계정 삭제') + '</button>' + (txCount ? '<p class="hint">내역이 있는 계정은 삭제 대신 비활성화를 권장합니다. 삭제하면 그 내역도 함께 지워집니다.</p>' : ''));
     },
@@ -2267,7 +2281,8 @@ var TxSheet = (function () {
       UI.sortable(root, { handle: '.drag', item: '[data-sort]', onEnd: function (ids) { var mm = U.by(draft.methods); draft.methods = ids.map(function (id) { return mm[id]; }).filter(Boolean); keep(); if (!isNew) Store.save('acct'); UI.refresh(); } });
       root.addEventListener('click', function (e) {
         var tgt = e.target;
-        if (tgt.closest('#aMethodAdd')) { UI.promptText('결제 수단 이름', '', { placeholder: '예: 체크카드' }).then(function (nm) { if (!nm || !nm.trim()) return; draft.methods.push({ id: U.uid(), name: nm.trim(), icon: '🪪' }); keep(); if (!isNew) Store.save('acct'); UI.refresh(); }); return; }
+        if (tgt.closest('#aMethodAdd')) { UI.promptText('결제 수단 이름', '', { placeholder: '예: 체크카드, 카카오페이' }).then(function (nm) { if (!nm || !nm.trim()) return; UI.pick('어떤 종류인가요?', [{ value: 'card', label: '카드', sub: '체크카드처럼 카드로 결제' }, { value: 'pay', label: '페이 · 이체', sub: '계좌에서 바로 빠지는 페이, 계좌이체' }], /카드/.test(nm) ? 'card' : 'pay').then(function (k) { if (!k) return; draft.methods.push({ id: U.uid(), name: nm.trim(), icon: k === 'card' ? '🪪' : '📱', kind: k }); keep(); if (!isNew) Store.save('acct'); UI.refresh(); }); }); return; }
+        if (tgt.dataset.mkind) { var mk = U.by(draft.methods)[tgt.dataset.mkind]; mk.kind = mk.kind === 'pay' ? 'card' : 'pay'; keep(); if (!isNew) Store.save('acct'); UI.refresh(); return; }
         if (tgt.dataset.mhide) { var m = U.by(draft.methods)[tgt.dataset.mhide]; m.hidden = !m.hidden; keep(); if (!isNew) Store.save('acct'); UI.refresh(); return; }
         if (tgt.dataset.mdel) { var used = st.transactions.some(function (x) { return x.methodId === tgt.dataset.mdel; }); if (used) { UI.toast('사용한 내역이 있어 삭제 대신 숨기기를 쓰세요'); return; } draft.methods = draft.methods.filter(function (x) { return x.id !== tgt.dataset.mdel; }); keep(); if (!isNew) Store.save('acct'); UI.refresh(); return; }
         var mn = tgt.closest('.mName'); if (mn) { var mm = U.by(draft.methods)[mn.dataset.m]; UI.promptText('이름 변경', mm.name).then(function (nm) { if (nm && nm.trim()) { mm.name = nm.trim(); keep(); if (!isNew) Store.save('acct'); UI.refresh(); } }); return; }
@@ -2302,7 +2317,7 @@ var TxSheet = (function () {
     }
   });
   function methodsHtml(methods) {
-    return (methods || []).map(function (m) { return h`<div class="srow" data-sort="${m.id}" data-sort-group="methods"><div><span class="ci">${m.icon || '🪪'}</span><span class="mName tap" data-m="${m.id}">${m.name}</span>${m.hidden ? raw('<div class="d">숨김</div>') : ''}</div><span><button type="button" class="ghost" data-mhide="${m.id}">${m.hidden ? '보이기' : '숨기기'}</button><button type="button" class="ghost" data-mdel="${m.id}" style="color:var(--expense)">삭제</button></span>${raw(UI.handle())}</div>`; }).join('') + '<div class="srow sub add tap" id="aMethodAdd"><div>+ 결제 수단 추가</div></div>';
+    return (methods || []).map(function (m) { return h`<div class="srow" data-sort="${m.id}" data-sort-group="methods"><div><span class="ci">${m.icon || '🪪'}</span><span class="mName tap" data-m="${m.id}">${m.name}</span> <button type="button" class="pill neu" data-mkind="${m.id}" style="border:0;cursor:pointer">${m.kind === 'pay' ? '페이 · 이체' : '카드'}</button>${m.hidden ? raw('<div class="d">숨김</div>') : ''}</div><span><button type="button" class="ghost" data-mhide="${m.id}">${m.hidden ? '보이기' : '숨기기'}</button><button type="button" class="ghost" data-mdel="${m.id}" style="color:var(--expense)">삭제</button></span>${raw(UI.handle())}</div>`; }).join('') + '<div class="srow sub add tap" id="aMethodAdd"><div>+ 결제 수단 추가</div></div>';
   }
   var tmp = null; /* 새 계정 작성 중 임시 보관 */
 
