@@ -358,6 +358,7 @@ a{color:var(--accent)}
 .drag:active{cursor:grabbing;background:var(--surface-2)}
 .dragging{opacity:.55;background:var(--accent-soft);border-radius:10px}
 body.nosel{user-select:none;-webkit-user-select:none}
+.gmenu{padding:2px 8px;font-size:16px;color:var(--ink-3);margin-right:-4px}
 
 </style>
 </head>
@@ -652,7 +653,7 @@ var M = (function () {
     list.forEach(function (a) {
       var t = type(a) || { id: '_', name: '기타', icon: '📒' };
       if (!byType[t.id]) { byType[t.id] = { type: t, groups: {}, gorder: [] }; order.push(t.id); }
-      var g = (a.group || '').trim(), e = byType[t.id];
+      var g = '', e = byType[t.id];
       if (!e.groups[g]) { e.groups[g] = { name: g, key: t.id + '|' + g, accts: [] }; e.gorder.push(g); }
       e.groups[g].accts.push(a);
     });
@@ -677,7 +678,7 @@ var M = (function () {
     visibleAccounts().forEach(function (a) {
       if (isRecv(a)) return;
       var ms = (a.methods || []).filter(function (m) { return !m.hidden; });
-      var grp = (a.group || '').trim() || (type(a) || {}).name || '';
+      var grp = (type(a) || {}).name || '';
       if (ms.length) ms.forEach(function (m) { out.push({ value: a.id + '|' + m.id, label: a.name + ' · ' + m.name, acctId: a.id, methodId: m.id, currency: a.currency, group: grp }); });
       else out.push({ value: a.id + '|', label: a.name, acctId: a.id, methodId: null, currency: a.currency, group: grp });
     });
@@ -1202,6 +1203,16 @@ var UI = (function () {
     tabbar.innerHTML = [['home', '홈'], ['list', '내역'], ['asset', '자산'], ['stats', '통계'], ['more', '설정']].map(function (t) { return '<button class="tab" data-tab="' + t[0] + '">' + icon(t[0]) + t[1] + '</button>'; }).join('');
     tabbar.addEventListener('click', function (e) { var b = e.target.closest('.tab'); if (b) go(b.dataset.tab); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
+    /* 숫자 입력칸(.num)에 천 단위 쉼표 자동 적용. 내역 금액칸은 자체 처리 */
+    document.addEventListener('input', function (e) {
+      var i = e.target; if (!i || i.tagName !== 'INPUT' || !i.classList.contains('num') || i.id === 'txAmount' || i.id === 'stQty') return;
+      var mode = i.getAttribute('inputmode'); if (mode !== 'numeric' && mode !== 'decimal') return;
+      var v = i.value.replace(/[^\d.\-]/g, ''), neg = v.charAt(0) === '-'; v = v.replace(/-/g, '');
+      var parts = v.split('.'), intp = parts[0].replace(/^0+(?=\d)/, '');
+      intp = intp.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      var out = (neg ? '-' : '') + intp + (mode === 'decimal' && parts.length > 1 ? '.' + parts.slice(1).join('').slice(0, 4) : '');
+      if (out !== i.value) { i.value = out; try { i.setSelectionRange(out.length, out.length); } catch (x) { } }
+    });
     document.addEventListener('click', function (e) { var b = e.target.closest('[data-act="back"]'); if (b) back(); });
   }
 
@@ -1709,7 +1720,7 @@ var TxSheet = (function () {
       '<div class="grp">기간</div><div class="chipset" id="fPeriod">' + [['month', '이 달'], ['last', '지난달'], ['3m', '최근 3개월'], ['year', '올해'], ['all', '전체']].map(function (t) { return '<button type="button" data-v="' + t[0] + '" class="' + (f.period === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
       '<div class="grp">분류</div><div class="chipset" id="fCat">' + catChips + '</div>' +
       '<div class="grp">계정 · 결제 수단</div><div class="chipset" id="fAcct">' + acctChips + '</div>' +
-      '<div class="grp">금액</div><div class="range"><input id="fMin" type="text" inputmode="numeric" placeholder="최소" value="' + (f.min ? U.fmt(f.min) : '') + '"><span>~</span><input id="fMax" type="text" inputmode="numeric" placeholder="최대" value="' + (f.max ? U.fmt(f.max) : '') + '"></div>' +
+      '<div class="grp">금액</div><div class="range"><input id="fMin" type="text" inputmode="numeric" class="num" placeholder="최소" value="' + (f.min ? U.fmt(f.min) : '') + '"><span>~</span><input id="fMax" type="text" inputmode="numeric" class="num" placeholder="최대" value="' + (f.max ? U.fmt(f.max) : '') + '"></div>' +
       '<div class="grp">기타</div><div class="card form"><div class="field"><span class="k">반복 항목으로 생성된 내역만</span><button type="button" class="toggle ' + (f.recOnly ? 'on' : '') + '" id="fRec"></button></div><div class="field"><span class="k">내용 있는 내역만</span><button type="button" class="toggle ' + (f.memoOnly ? 'on' : '') + '" id="fMemo"></button></div></div>',
       { mount: function (root) {
         root.addEventListener('click', function (e) {
@@ -1741,15 +1752,14 @@ var TxSheet = (function () {
         acctHtml += '<div class="grp">' + U.esc((tg.type.icon || '') + ' ' + tg.type.name) + '</div><div class="card list">';
         tg.groups.forEach(function (g) {
           var sum = U.sum(g.accts, function (a) { return bal[a.id] ? bal[a.id].krw : 0; }), closed = !!col[g.key];
-          if (g.name) acctHtml += h`<div class="acct ghead tap" data-collapse="${g.key}"><div><div class="n"><span class="ci">${closed ? '▸' : '▾'}</span>${g.name}</div><div class="s">${g.accts.length}개</div></div><div class="v num ${sum < 0 ? 'exp' : ''}">${U.fmt(sum)}</div></div>`;
-          if (closed) return;
+
           g.accts.forEach(function (a) {
             var b = bal[a.id] || { krw: 0, units: 0, avg: 0 }, sub = '';
             if (M.isFx(a)) sub = U.fmtFx(b.units, a.currency) + ' · 평균 환율 ' + U.fmtRate(b.avg, a.currency);
             else if (M.isCredit(a)) sub = (a.billingDay ? '매월 ' + a.billingDay + '일 결제' : '후불') + (b.krw < 0 ? ' · 갚을 금액' : '');
             else if (M.type(a).saving) sub = (a.monthlyAmt ? '매월 ' + U.fmt(a.monthlyAmt) : '') + (a.maturity ? ' · ' + a.maturity.slice(0, 7).replace('-', '년 ') + '월 만기' : '');
             else sub = (a.methods || []).filter(function (m) { return !m.hidden; }).map(function (m) { return m.name; }).join(', ');
-            acctHtml += h`<div class="acct tap ${g.name ? 'sub' : ''}" data-acct="${a.id}"><div><div class="n">${a.name}</div><div class="s">${sub}</div></div><div class="v num ${b.krw < 0 ? 'exp' : ''}">${U.fmt(b.krw)}</div></div>`;
+            acctHtml += h`<div class="acct tap" data-acct="${a.id}"><div><div class="n">${a.name}</div><div class="s">${sub}</div></div><div class="v num ${b.krw < 0 ? 'exp' : ''}">${U.fmt(b.krw)}</div></div>`;
           });
         });
         acctHtml += '</div>';
@@ -2063,7 +2073,7 @@ var TxSheet = (function () {
         <div class="sec" style="margin-top:4px"><div class="sec-h"><h2>백업</h2><a href="#" data-go="s-backup">설정</a></div><div class="card"><div class="row"><div><div style="font-weight:500">${raw(bstat)}</div><div class="muted" style="font-size:12px;margin-top:2px">${bsub}</div></div></div>
           <div class="btnrow"><button class="save small secondary" id="btnBackupNow" ${Store.backupConfigured() ? '' : 'disabled'}>지금 백업</button><button class="save small secondary" data-go="s-backup">백업에서 복구</button></div></div></div>
         <div class="sec"><div class="sec-h"><h2>관리</h2></div><div class="card list">
-          <div class="srow tap" data-go="s-accounts"><div>계정<div class="d">${M.visibleAccounts().filter(function (a) { return !M.isRecv(a); }).length}개 · 묶음 ${M.groupNames().length}개</div></div><span class="chev">›</span></div>
+          <div class="srow tap" data-go="s-accounts"><div>계정<div class="d">${M.visibleAccounts().filter(function (a) { return !M.isRecv(a); }).map(function (a) { return a.name; }).join(', ') || '없음'}</div></div><span class="chev">›</span></div>
           <div class="srow tap" data-go="s-categories"><div>카테고리<div class="d">지출 대분류 ${M.topCats('exp').length}개 · 소분류 ${M.catsOf('exp').length - M.topCats('exp').length}개 · 수입 ${M.catsOf('inc').length}개</div></div><span class="chev">›</span></div>
           <div class="srow tap" data-go="s-owed"><div>받을 돈<div class="d">${recv.length ? recv.map(function (a) { return a.name + ' ' + U.fmt(bal[a.id].krw); }).join(' · ') : '없음'}</div></div><span class="chev">›</span></div>
           <div class="srow tap" data-go="s-repeats"><div>반복 항목<div class="d">${st.recurring.length}개</div></div><span class="chev">›</span></div>
@@ -2158,8 +2168,7 @@ var TxSheet = (function () {
       out += '<div class="grp">' + U.esc((tg.type.icon || '') + ' ' + tg.type.name) + '</div><div class="card list">';
       tg.groups.forEach(function (g) {
         var sum = U.sum(g.accts, function (a) { return bal[a.id] ? bal[a.id].krw : 0; }), closed = !!col[g.key];
-        if (g.name) out += h`<div class="srow ghead tap" data-collapse="${g.key}" data-sort="${g.name}" data-sort-group="groups:${tg.type.id}"><div><span class="ci">${closed ? '▸' : '▾'}</span>${g.name}<div class="d">${g.accts.length}개 · 합계 <span class="num">${U.fmt(sum)}</span></div></div><span class="num muted">${closed ? U.fmt(sum) : ''}</span>${raw(opts.sortable ? UI.handle() : '')}</div>`;
-        if (!closed) g.accts.forEach(function (a) { out += h`<div class="srow tap ${g.name ? 'sub' : ''}" ${raw(opts.rowAttr(a))} data-sort="${a.id}" data-sort-group="accts:${g.key}"><div>${a.name}<div class="d">${acctSub(a, bal[a.id])}</div></div><span class="num ${bal[a.id] && bal[a.id].krw < 0 ? 'exp' : ''}" style="font-weight:600">${bal[a.id] ? U.fmt(bal[a.id].krw) : ''}</span>${raw(opts.sortable ? UI.handle() : '')}</div>`; });
+        g.accts.forEach(function (a) { out += h`<div class="srow tap" ${raw(opts.rowAttr(a))} data-sort="${a.id}" data-sort-group="accts:${g.key}"><div>${a.name}<div class="d">${acctSub(a, bal[a.id])}</div></div><span class="num ${bal[a.id] && bal[a.id].krw < 0 ? 'exp' : ''}" style="font-weight:600">${bal[a.id] ? U.fmt(bal[a.id].krw) : ''}</span>${raw(opts.sortable ? UI.handle() : '')}</div>`; });
       });
       if (opts.addRow) out += opts.addRow(tg.type);
       out += '</div>';
@@ -2180,14 +2189,13 @@ var TxSheet = (function () {
         (others.length ? '<div class="grp">아직 없는 종류</div><div class="card list">' + others.map(function (t) { return '<div class="srow sub add tap" data-addtype="' + t.id + '"><div>+ ' + U.esc((t.icon || '') + ' ' + t.name) + ' 추가</div></div>'; }).join('') + '</div>' : '') +
         (hidden.length ? '<div class="grp muted">숨긴 계정</div><div class="card list">' + hidden.map(function (a) { return h`<div class="srow tap muted" data-go="s-account-edit" data-id="${a.id}"><div>${a.name}<div class="d">통계에서 제외 · ${acctSub(a, bal[a.id])}</div></div><span class="chev">›</span></div>`; }).join('') + '</div>' : '') +
         '<div class="grp">계정 종류</div><div class="card list"><div class="srow tap" data-go="s-account-types"><div>종류 관리<div class="d">' + U.esc(st.accountTypes.map(function (t) { return t.name; }).join(', ')) + '</div></div><span class="chev">›</span></div></div>' +
-        '<p class="hint">묶음(은행 이름 등)은 계정 편집에서 넣습니다. 묶음 제목을 누르면 접고 펼 수 있고, ⠿ 를 끌어 순서를 바꿉니다.</p>';
+        '<p class="hint">⠿ 를 끌어 순서를 바꿉니다. 입력 화면의 계정 목록도 이 순서를 따릅니다.</p>';
     },
     mount: function (root) {
       goBinder(root);
       UI.sortable(root, { handle: '.drag', item: '[data-sort]', onEnd: function (ids, group) {
         var st = S();
-        if (group.indexOf('groups:') === 0) { var tid = group.slice(7); st.settings.groupOrder = st.settings.groupOrder || {}; st.settings.groupOrder[tid] = ids; }
-        else { var am = U.by(st.accounts); ids.forEach(function (id, i) { if (am[id]) am[id].order = i; }); }
+        var am = U.by(st.accounts); ids.forEach(function (id, i) { if (am[id]) am[id].order = i; });
         Store.save('order'); UI.refresh();
       } });
       root.addEventListener('click', function (e) {
@@ -2204,18 +2212,16 @@ var TxSheet = (function () {
     render: function (p) {
       var st = S(), a = p.id ? M.acct(p.id) : null, t = a ? M.type(a) : M.typeOf(p.typeId), isNew = !a;
       if (isNew && tmp && tmp.typeId === t.id) a = tmp;
-      a = a || { name: '', group: '', typeId: t.id, currency: t.fx ? 'USD' : 'KRW', initBalance: 0, startDate: U.today(), methods: t.id === 't_bank' ? [{ id: U.uid(), name: '체크카드', icon: '🪪' }, { id: U.uid(), name: '계좌이체', icon: '↔️' }] : [], hidden: false };
+      a = a || { name: '', group: p.group || '', typeId: t.id, currency: t.fx ? 'USD' : 'KRW', initBalance: 0, startDate: U.today(), methods: t.id === 't_bank' ? [{ id: U.uid(), name: '체크카드', icon: '🪪' }, { id: U.uid(), name: '계좌이체', icon: '↔️' }] : [], hidden: false };
       var credit = t.kind === 'credit', hasMethods = !credit && !t.fx && !t.saving && !t.receivable, others = st.accounts.filter(function (x) { return !M.isCredit(x) && !M.isRecv(x) && !M.isFx(x) && x.id !== a.id && !x.archived; });
       var txCount = a.id && !isNew ? st.transactions.filter(function (x) { return x.acctId === a.id || x.fromId === a.id || x.toId === a.id; }).length : 0;
-      var groups = M.groupNames();
       return UI.subhead(isNew ? (t.icon || '') + ' ' + t.name + ' 추가' : (t.icon || '') + ' ' + a.name, 's-accounts', { act: 'save', label: '저장' }) +
         '<div class="card form">' + fld('이름', '<input id="aName" type="text" placeholder="' + (credit ? '예: 현대카드' : t.fx ? '예: 트래블월렛 USD' : '예: 주거래') + '" value="' + U.esc(a.name) + '">') +
-        fld('묶음', '<input id="aGroup" type="text" list="aGroupList" placeholder="예: 국민은행 (비워도 됨)" value="' + U.esc(a.group || '') + '"><datalist id="aGroupList">' + groups.map(function (g) { return '<option value="' + U.esc(g) + '">'; }).join('') + '</datalist>') +
         (t.fx ? fld('통화', sel('aCur', Object.keys(U.CUR).filter(function (c) { return c !== 'KRW'; }).map(function (c) { return { value: c, label: c + ' · ' + U.CUR[c].name }; }), a.currency)) : '') +
         (credit ? '' : fld('시작 잔액' + (t.fx ? ' (' + a.currency + ')' : ''), '<input id="aInit" type="text" inputmode="decimal" class="num" value="' + (a.initBalance ? (t.fx ? a.initBalance : U.fmt(a.initBalance)) : '') + '" placeholder="0">')) +
         (t.fx ? fld('시작 잔액 환율', '<input id="aInitRate" type="text" inputmode="decimal" class="num" value="' + (a.initRate || '') + '" placeholder="원/' + U.esc((U.CUR[a.currency] || {}).unit || '') + '">') : '') +
         fld('시작일', '<input id="aStart" type="date" value="' + (a.startDate || U.today()) + '">') + '</div>' +
-        '<p class="hint">묶음은 같은 은행이나 같은 용도끼리 묶어 보는 이름입니다. 계정 목록과 자산 화면에서 묶음별 합계가 보이고 접을 수 있습니다.</p>' +
+
         (credit ? '<div class="grp">신용카드 설정</div><div class="card form">' + fld('결제일', sel('aBillDay', dayItems(), a.billingDay || 14)) + fld('결제 계좌', sel('aPayFrom', others.map(function (x) { return { value: x.id, label: (x.group ? x.group + ' · ' : '') + x.name }; }), a.payFromId, '선택')) + tog('aAutoBill', a.autoBill !== false, '결제일에 이체 항목 자동 생성') + '</div><p class="hint">결제일이 되면 "결제 계좌 → 이 카드" 이체가 금액 비워진 채로 홈 일정에 표시됩니다. 청구서를 보고 금액만 채우면 됩니다.</p>' : '') +
         (t.saving ? '<div class="grp">납입 설정</div><div class="card form">' + fld('만기일', '<input id="aMaturity" type="date" value="' + (a.maturity || '') + '">') + fld('월 납입액', '<input id="aMonthly" type="text" inputmode="numeric" class="num" value="' + (a.monthlyAmt ? U.fmt(a.monthlyAmt) : '') + '" placeholder="0">') + fld('납입일', sel('aPayDay', dayItems(), a.payDay || 25)) + fld('출금 통장', sel('aPayFrom', others.map(function (x) { return { value: x.id, label: (x.group ? x.group + ' · ' : '') + x.name }; }), a.payFromId, '선택')) + tog('aAutoDep', a.autoDeposit !== false, '납입일에 이체 자동 생성') + '</div><p class="hint">납입일마다 "출금 통장 → 이 계정" 이체가 자동으로 추가됩니다. 지출이 아니라 자산 이동이라 월 지출 통계에는 잡히지 않습니다.</p>' : '') +
         (hasMethods ? '<div class="grp">결제 수단</div><div class="card list" id="aMethods">' + methodsHtml(a.methods) + '</div><p class="hint">결제 수단은 이름표일 뿐이고 돈은 전부 이 계정에서 빠집니다. 체크카드, 계좌이체, 페이 등을 등록하세요.</p>' : '') +
@@ -2224,9 +2230,9 @@ var TxSheet = (function () {
     },
     mount: function (root, p) {
       var st = S(), a = p.id ? M.acct(p.id) : null, isNew = !a, t = a ? M.type(a) : M.typeOf(p.typeId);
-      var draft = a || (tmp && tmp.typeId === t.id ? tmp : { id: U.uid(), typeId: t.id, currency: t.fx ? 'USD' : 'KRW', methods: t.id === 't_bank' ? [{ id: U.uid(), name: '체크카드', icon: '🪪' }, { id: U.uid(), name: '계좌이체', icon: '↔️' }] : [], startDate: U.today() });
+      var draft = a || (tmp && tmp.typeId === t.id ? tmp : { id: U.uid(), typeId: t.id, group: p.group || '', currency: t.fx ? 'USD' : 'KRW', methods: t.id === 't_bank' ? [{ id: U.uid(), name: '체크카드', icon: '🪪' }, { id: U.uid(), name: '계좌이체', icon: '↔️' }] : [], startDate: U.today() });
       bindToggles(root);
-      function keep() { draft.name = val('aName', root); draft.group = val('aGroup', root); if (U.el('#aCur', root)) draft.currency = U.el('#aCur', root).value; if (isNew) tmp = draft; }
+      function keep() { draft.name = val('aName', root); if (U.el('#aCur', root)) draft.currency = U.el('#aCur', root).value; if (isNew) tmp = draft; }
       var curSel = U.el('#aCur', root); if (curSel) curSel.addEventListener('change', function () { keep(); if (!isNew) Store.save('acct'); UI.refresh(); });
       UI.sortable(root, { handle: '.drag', item: '[data-sort]', onEnd: function (ids) { var mm = U.by(draft.methods); draft.methods = ids.map(function (id) { return mm[id]; }).filter(Boolean); keep(); if (!isNew) Store.save('acct'); UI.refresh(); } });
       root.addEventListener('click', function (e) {
@@ -2248,7 +2254,7 @@ var TxSheet = (function () {
       function save() {
         var name = val('aName', root); if (!name) { UI.toast('이름을 입력하세요'); U.el('#aName', root).focus(); return; }
         var credit = t.kind === 'credit';
-        var o = { name: name, group: val('aGroup', root), typeId: t.id, currency: credit ? 'KRW' : (curSel ? curSel.value : 'KRW'), initBalance: credit ? 0 : U.parseNum(val('aInit', root)), initRate: U.parseNum(val('aInitRate', root)) || 0, startDate: val('aStart', root) || U.today(), hidden: isOn('aHidden', root), methods: draft.methods || [] };
+        var o = { name: name, typeId: t.id, currency: credit ? 'KRW' : (curSel ? curSel.value : 'KRW'), initBalance: credit ? 0 : U.parseNum(val('aInit', root)), initRate: U.parseNum(val('aInitRate', root)) || 0, startDate: val('aStart', root) || U.today(), hidden: isOn('aHidden', root), methods: draft.methods || [] };
         if (credit) { o.billingDay = parseInt(val('aBillDay', root), 10) || 14; o.payFromId = val('aPayFrom', root) || null; o.autoBill = isOn('aAutoBill', root); }
         if (t.saving) { o.maturity = val('aMaturity', root) || null; o.monthlyAmt = U.parseInt0(val('aMonthly', root)); o.payDay = parseInt(val('aPayDay', root), 10) || 25; o.payFromId = val('aPayFrom', root) || null; o.autoDeposit = isOn('aAutoDep', root); }
         if (a) Object.assign(a, o); else { a = Object.assign({ id: draft.id }, o); st.accounts.push(a); }
@@ -2487,12 +2493,11 @@ var TxSheet = (function () {
       return UI.subhead('예산', 'more', { act: 'save', label: '저장' }) +
         '<div class="card form">' + fld('월 전체 예산', '<input id="bTotal" type="text" inputmode="numeric" class="num" value="' + (st.budgets.total ? U.fmt(st.budgets.total) : '') + '" placeholder="없음">') + fld('대분류 합계', '<span class="num muted">' + U.fmt(sumCat) + '</span>') + '</div>' +
         '<p class="hint">전체 예산은 분류별 합계와 따로 정할 수 있습니다. 홈의 "남은 예산"은 전체 예산 기준입니다.</p>' +
-        '<div class="grp">분류별</div><div class="card list">' + tops.map(function (c) { return h`<div class="brow"><span class="ci">${c.icon || ''}</span><span class="n">${c.name}</span><input class="in" data-cat="${c.id}" type="text" inputmode="numeric" value="${c.budget ? U.fmt(c.budget) : ''}" placeholder="없음"></div>` + M.subCats(c.id).map(function (s) { return h`<div class="brow sub"><span class="ci"></span><span class="n">└ ${s.name}</span><input class="in" data-cat="${s.id}" type="text" inputmode="numeric" value="${s.budget ? U.fmt(s.budget) : ''}" placeholder="없음"></div>`; }).join(''); }).join('') + '</div>' +
+        '<div class="grp">분류별</div><div class="card list">' + tops.map(function (c) { return h`<div class="brow"><span class="ci">${c.icon || ''}</span><span class="n">${c.name}</span><input class="in num" data-cat="${c.id}" type="text" inputmode="numeric" value="${c.budget ? U.fmt(c.budget) : ''}" placeholder="없음"></div>` + M.subCats(c.id).map(function (s) { return h`<div class="brow sub"><span class="ci"></span><span class="n">└ ${s.name}</span><input class="in num" data-cat="${s.id}" type="text" inputmode="numeric" value="${s.budget ? U.fmt(s.budget) : ''}" placeholder="없음"></div>`; }).join(''); }).join('') + '</div>' +
         '<div class="grp">옵션</div><div class="card form">' + tog('bAlert', st.budgets.alert80, '예산 80% 도달 시 홈에 표시') + '</div>';
     },
     mount: function (root) {
       bindToggles(root);
-      root.addEventListener('input', function (e) { var i = e.target; if (i.classList && i.classList.contains('in')) { var n = U.parseInt0(i.value); i.value = n ? U.fmt(n) : ''; } if (i.id === 'bTotal') { var m = U.parseInt0(i.value); i.value = m ? U.fmt(m) : ''; } });
       root.addEventListener('click', function (e) {
         if (!e.target.closest('[data-act="save"]')) return;
         var st = S(); st.budgets.total = U.parseInt0(val('bTotal', root)); st.budgets.alert80 = isOn('bAlert', root);
