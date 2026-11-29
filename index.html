@@ -424,6 +424,7 @@ var U = (function () {
 /* 저장소: 상태, 기본값, 브라우저 저장, 백업 */
 var Store = (function () {
   var KEY = 'ledger.v1';
+  var BACKUP_SECRET = 'ledger-cm6uu4588m632csinx60'; /* apps-script/Code.gs 의 SECRET 과 같은 값 */
   var state = null;
   var listeners = [];
 
@@ -476,7 +477,7 @@ var Store = (function () {
       settings: {
         monthStart: 1, weekStart: 0, theme: 'system', hideIncomeHome: true, calendarAmounts: true,
         defaultMethod: null, keepSheetOpen: false,
-        backup: { url: '', key: '', auto: true, mode: 'change', lastAt: null, lastCount: 0, status: '' }
+        backup: { url: '', key: BACKUP_SECRET, auto: true, mode: 'change', lastAt: null, lastCount: 0, status: '' }
       },
       budgets: { total: 0, alert80: true, carry: false },
       accountTypes: defaultTypes(),
@@ -500,6 +501,7 @@ var Store = (function () {
     var d = defaultState();
     s.settings = Object.assign({}, d.settings, s.settings || {});
     s.settings.backup = Object.assign({}, d.settings.backup, (s.settings && s.settings.backup) || {});
+    if (!s.settings.backup.key) s.settings.backup.key = BACKUP_SECRET;
     s.budgets = Object.assign({}, d.budgets, s.budgets || {});
     ['accountTypes', 'accounts', 'categories', 'recurring', 'pending', 'stocks', 'transactions'].forEach(function (k) { if (!Array.isArray(s[k])) s[k] = k === 'accountTypes' ? d.accountTypes : k === 'categories' ? d.categories : []; });
     s.stockPrices = s.stockPrices || {};
@@ -1759,7 +1761,7 @@ var TxSheet = (function () {
     render: function () {
       var st = S(), b = st.settings.backup, bal = M.balances(), recv = M.receivables(true);
       var bstat = !Store.backupConfigured() ? '<span class="dot off"></span>백업 설정 안 됨' : b.status === 'error' ? '<span class="dot err"></span>백업 실패' : '<span class="dot"></span>Google Drive 자동 백업';
-      var bsub = !Store.backupConfigured() ? '설정에서 Apps Script 주소와 키를 넣으세요' : (b.lastAt ? '마지막 백업 ' + new Date(b.lastAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' · ' + (b.auto ? (b.mode === 'daily' ? '하루 1회' : '변경될 때마다') : '수동') : '아직 백업한 적 없음') + (b.status === 'error' && b.error ? ' · ' + b.error : '');
+      var bsub = !Store.backupConfigured() ? '설정에서 Apps Script 웹 앱 주소를 넣으세요' : (b.lastAt ? '마지막 백업 ' + new Date(b.lastAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' · ' + (b.auto ? (b.mode === 'daily' ? '하루 1회' : '변경될 때마다') : '수동') : '아직 백업한 적 없음') + (b.status === 'error' && b.error ? ' · ' + b.error : '');
       return h`<div class="topline"><h1>설정</h1></div>
         <div class="sec" style="margin-top:4px"><div class="sec-h"><h2>백업</h2><a href="#" data-go="s-backup">설정</a></div><div class="card"><div class="row"><div><div style="font-weight:500">${raw(bstat)}</div><div class="muted" style="font-size:12px;margin-top:2px">${bsub}</div></div></div>
           <div class="btnrow"><button class="save small secondary" id="btnBackupNow" ${Store.backupConfigured() ? '' : 'disabled'}>지금 백업</button><button class="save small secondary" data-go="s-backup">백업에서 복구</button></div></div></div>
@@ -1794,9 +1796,9 @@ var TxSheet = (function () {
         h`<div class="card"><div class="row"><div><div style="font-weight:500">${raw(Store.backupConfigured() ? (b.status === 'error' ? '<span class="dot err"></span>마지막 백업 실패' : '<span class="dot"></span>연결됨') : '<span class="dot off"></span>설정 안 됨')}</div><div class="muted" style="font-size:12px;margin-top:2px">${b.lastAt ? '마지막 백업 ' + new Date(b.lastAt).toLocaleString('ko-KR') + ' · ' + b.lastCount + '건' : '아직 백업한 적 없음'}${b.status === 'error' && b.error ? ' · ' + b.error : ''}</div></div><button type="button" class="ghost" id="bTest">연결 테스트</button></div></div>
         <div class="grp">Google Apps Script</div>
         <div class="card form"><div class="field col"><span class="k">웹 앱 주소</span><span class="v"><input id="bUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" value="${b.url || ''}"></span></div>
-        <div class="field"><span class="k">비밀 키</span><span class="v"><input id="bKey" type="password" placeholder="Code.gs 의 SECRET 값" value="${b.key || ''}"></span></div></div>
-        <p class="hint">처음 한 번만 설정합니다. 설정 방법은 README 의 "백업 설정" 단계를 따라 하세요. <a href="#" id="bHelp">여기서 보기</a></p>
-        <div id="bHelpBox" hidden class="card" style="margin-top:8px;font-size:13px;line-height:1.6;color:var(--ink-2)">1. script.google.com 에서 새 프로젝트를 만듭니다.<br>2. 프로젝트의 apps-script/Code.gs 내용을 붙여 넣고, 맨 위 SECRET 값을 원하는 비밀 키로 바꿉니다.<br>3. 배포 › 새 배포 › 유형 "웹 앱", 실행 주체 "나", 액세스 "모든 사용자"로 배포합니다.<br>4. 나온 웹 앱 주소와 비밀 키를 위 칸에 넣고 저장한 뒤 "연결 테스트"를 누릅니다.</div>
+        <div class="field"><span class="k">비밀 키</span><span class="v muted">앱에 내장됨<input id="bKey" type="hidden" value="${b.key || ''}"></span></div></div>
+        <p class="hint">웹 앱 주소만 넣으면 됩니다. 비밀 키는 백업서버코드.txt 의 SECRET 과 같은 값이 앱에 들어 있습니다. <a href="#" id="bHelp">설정 방법 보기</a></p>
+        <div id="bHelpBox" hidden class="card" style="margin-top:8px;font-size:13px;line-height:1.6;color:var(--ink-2)">1. script.google.com 에서 새 프로젝트를 만듭니다.<br>2. 백업서버코드.txt 내용을 그대로 붙여 넣고 저장합니다.<br>3. 배포 › 새 배포 › 유형 "웹 앱", 실행 주체 "나", 액세스 "모든 사용자"로 배포합니다.<br>4. 나온 웹 앱 주소를 위 칸에 넣고 저장하면 바로 첫 백업이 됩니다.</div>
         <div class="grp">자동 백업</div>
         <div class="card form">${raw(tog('bAuto', b.auto, '자동 백업'))}<div class="field"><span class="k">시점</span><span class="v"><span class="seg small" id="bMode"><button type="button" data-m="change" class="${b.mode !== 'daily' ? 'on' : ''}">변경할 때마다</button><button type="button" data-m="daily" class="${b.mode === 'daily' ? 'on' : ''}">하루 1회</button></span></span></div></div>
         <div class="grp">백업 이력</div>
@@ -1812,13 +1814,13 @@ var TxSheet = (function () {
         var m = e.target.closest('#bMode button'); if (m) { mode = m.dataset.m; U.els('#bMode button', root).forEach(function (x) { x.classList.toggle('on', x === m); }); return; }
         if (e.target.closest('[data-act="save"]')) {
           collect(); Store.save('settings');
-          if (!Store.backupConfigured()) { UI.toast('저장됨 · 주소와 비밀 키를 모두 넣어야 백업이 켜집니다'); UI.refresh(); return; }
+          if (!Store.backupConfigured()) { UI.toast('저장됨 · 웹 앱 주소를 넣어야 백업이 켜집니다'); UI.refresh(); return; }
           UI.toast('저장됨 · 첫 백업 중…');
           Store.backupNow('manual').then(function () { UI.toast('백업 완료 · Drive 에 저장됐습니다'); UI.refresh(); }).catch(function (er) { UI.toast('백업 실패: ' + er.message); UI.refresh(); });
           return;
         }
         if (e.target.id === 'bHelp') { e.preventDefault(); U.el('#bHelpBox', root).hidden = !U.el('#bHelpBox', root).hidden; return; }
-        if (e.target.id === 'bTest') { collect(); Store.save('settings'); if (!Store.backupConfigured()) { UI.toast('주소와 키를 먼저 입력하세요'); return; } UI.toast('확인 중…'); Store.testBackup().then(function (j) { UI.toast('연결 성공' + (j.folder ? ' · ' + j.folder : '')); }).catch(function (er) { UI.toast('실패: ' + er.message); }); return; }
+        if (e.target.id === 'bTest') { collect(); Store.save('settings'); if (!Store.backupConfigured()) { UI.toast('웹 앱 주소를 먼저 입력하세요'); return; } UI.toast('확인 중…'); Store.testBackup().then(function (j) { UI.toast('연결 성공' + (j.folder ? ' · ' + j.folder : '')); }).catch(function (er) { UI.toast('실패: ' + er.message); }); return; }
         if (e.target.id === 'bNow') { collect(); Store.save('settings'); UI.toast('백업 중…'); Store.backupNow('manual').then(function () { UI.toast('백업 완료'); UI.refresh(); }).catch(function (er) { UI.toast('실패: ' + er.message); }); return; }
         if (e.target.id === 'bLoad') { collect(); Store.save('settings'); loadList(); return; }
         var r = e.target.closest('[data-restore]'); if (r) { restore(r.dataset.restore, r.dataset.name); }
