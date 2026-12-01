@@ -361,6 +361,7 @@ a{color:var(--accent)}
 .dragging{opacity:.55;background:var(--accent-soft);border-radius:10px}
 body.nosel{user-select:none;-webkit-user-select:none}
 .gmenu{padding:2px 8px;font-size:16px;color:var(--ink-3);margin-right:-4px}
+.bname{flex:1;min-width:0;border:0;border-bottom:1px solid var(--line);background:none;font-weight:600;font-size:15px;outline:none;padding:4px 0}
 
 </style>
 </head>
@@ -526,7 +527,7 @@ var Store = (function () {
         defaultMethod: null, lastPayKind: 'card', keepSheetOpen: false, settleAccount: '', roundUnit: 1000, collapsed: {},
         backup: { url: '', key: BACKUP_SECRET, auto: true, mode: 'change', lastAt: null, lastCount: 0, status: '' }
       },
-      budgets: { total: 0, alert80: true, carry: false },
+      budgets: { total: 0, alert80: true, items: [] },
       accountTypes: defaultTypes(),
       accounts: [
         { id: 'a_cash', name: '현금', typeId: 't_cash', icon: '💵', currency: 'KRW', initBalance: 0, startDate: t, hidden: false, methods: [] },
@@ -551,6 +552,11 @@ var Store = (function () {
     s.settings.backup = Object.assign({}, d.settings.backup, (s.settings && s.settings.backup) || {});
     if (!s.settings.backup.key) s.settings.backup.key = BACKUP_SECRET;
     s.budgets = Object.assign({}, d.budgets, s.budgets || {});
+    if (!Array.isArray(s.budgets.items)) {
+      /* 예전 방식(분류에 붙은 예산)을 항목으로 옮긴다 */
+      s.budgets.items = (s.categories || []).filter(function (c) { return c.type === 'exp' && c.budget > 0; }).map(function (c) { return { id: U.uid(), name: c.name, amount: c.budget, catIds: [c.id] }; });
+      (s.categories || []).forEach(function (c) { delete c.budget; });
+    }
     ['accountTypes', 'accounts', 'categories', 'recurring', 'pending', 'stocks', 'transactions', 'settlements'].forEach(function (k) { if (!Array.isArray(s[k])) s[k] = k === 'accountTypes' ? d.accountTypes : k === 'categories' ? d.categories : []; });
     s.stockPrices = s.stockPrices || {};
     s.meta = s.meta || d.meta;
@@ -895,32 +901,50 @@ var M = (function () {
     sortedTx().forEach(function (t) { if (!inRange(t, from, to)) return; if (t.type === 'exp') map[t.date] = (map[t.date] || 0) + t.amount; });
     return map;
   }
+  /* 저축성 계정(적금·예금, 저축보험·연금)으로 들어간 순입금 */
+  /* 저축 계좌: 계정의 "저축으로 계산" 설정이 있으면 그걸 따르고, 없으면 종류(적금·예금, 저축보험·연금)로 판단 */
+  function isSavingAcct(a) { if (!a) return false; if (a.isSaving === true || a.isSaving === false) return a.isSaving; var t = type(a); return !!(t && t.saving); }
+  /* 월별 저축 = 그 기간 저축 계좌 잔액의 순증가: 들어간 돈(이자 포함) − 꺼낸 돈. 저축 계좌끼리 옮긴 건 상쇄 */
+  function savings(from, to) {
+    var sum = 0;
+    sortedTx().forEach(function (t) {
+      if (!inRange(t, from, to)) return;
+      if (t.type === 'tr') { var fs = isSavingAcct(acct(t.fromId)), gs = isSavingAcct(acct(t.toId)); if (gs && !fs) sum += t.amount; else if (fs && !gs) sum -= t.amount; }
+      else if (t.type === 'inc' && isSavingAcct(acct(t.acctId))) sum += t.amount;
+      else if (t.type === 'exp' && isSavingAcct(acct(t.acctId))) sum -= t.amount;
+    });
+    return sum;
+  }
   function series(n, endP) {
     var out = [], p = endP || currentPeriod();
     for (var i = n - 1; i >= 0; i--) {
       var q = shiftPeriod(p, -i), per = periodOf(q.y, q.m), s = summary(per.from, per.to);
-      out.push({ p: q, from: per.from, to: per.to, inc: s.inc, exp: s.exp, net: netWorth(per.to).net, label: q.m + '월' });
+      out.push({ p: q, from: per.from, to: per.to, inc: s.inc, exp: s.exp, sav: savings(per.from, per.to), net: netWorth(per.to).net, label: q.m + '월' });
     }
     return out;
   }
   function yearSeries(y) {
     var out = [];
-    for (var m = 1; m <= 12; m++) { var per = periodOf(y, m), s = summary(per.from, per.to); out.push({ p: { y: y, m: m }, from: per.from, to: per.to, inc: s.inc, exp: s.exp, net: netWorth(per.to).net, label: m + '월' }); }
+    for (var m = 1; m <= 12; m++) { var per = periodOf(y, m), s = summary(per.from, per.to); out.push({ p: { y: y, m: m }, from: per.from, to: per.to, inc: s.inc, exp: s.exp, sav: savings(per.from, per.to), net: netWorth(per.to).net, label: m + '월' }); }
     return out;
   }
   function realized(from, to) { return replay().sells.filter(function (s) { return inRange(s, from, to); }); }
 
-  /* ---------- 예산 ---------- */
+  /* ---------- 예산 (항목: 이름 + 분류 묶음) ---------- */
   function budgetStatus(from, to) {
-    var cats = byCategory(from, to, 'exp'), usedTop = {}, usedSub = {};
-    cats.forEach(function (e) { usedTop[e.cat.id] = e.amount; e.subs.forEach(function (s) { usedSub[s.cat.id] = s.amount; }); });
-    var rows = [];
-    catsOf('exp').forEach(function (c) {
-      if (!(c.budget > 0)) return;
-      var used = c.parentId ? (usedSub[c.id] || 0) : (usedTop[c.id] || 0);
-      rows.push({ cat: c, budget: c.budget, used: used, left: c.budget - used, over: used > c.budget, pct: Math.min(100, Math.round(used / c.budget * 100)), sub: !!c.parentId });
+    var st = S(), items = st.budgets.items || [], spent = {};
+    sortedTx().forEach(function (t) { if (t.type !== 'exp' || !inRange(t, from, to)) return; spent[t.catId] = (spent[t.catId] || 0) + t.amount; });
+    function usedFor(catIds) {
+      var set = {}; (catIds || []).forEach(function (id) { set[id] = 1; });
+      var sum = 0;
+      Object.keys(spent).forEach(function (cid) { var c = cat(cid); if (set[cid] || (c && c.parentId && set[c.parentId])) sum += spent[cid]; });
+      return sum;
+    }
+    var rows = items.filter(function (it) { return it.amount > 0; }).map(function (it) {
+      var used = usedFor(it.catIds), first = cat((it.catIds || [])[0]), top = first ? (first.parentId ? cat(first.parentId) || first : first) : null;
+      return { id: it.id, name: it.name || (first ? first.name : '예산'), icon: top && top.icon ? top.icon : '🧾', catIds: it.catIds || [], budget: it.amount, used: used, left: it.amount - used, over: used > it.amount, pct: Math.min(100, Math.round(used / it.amount * 100)) };
     });
-    var total = S().budgets.total || 0, s = summary(from, to);
+    var total = st.budgets.total || 0, s = summary(from, to);
     return { total: { budget: total, used: s.exp, left: total - s.exp, over: total > 0 && s.exp > total, pct: total > 0 ? Math.min(100, Math.round(s.exp / total * 100)) : 0 }, rows: rows };
   }
 
@@ -1012,7 +1036,7 @@ var M = (function () {
     acct: acct, type: type, typeOf: typeOf, isCredit: isCredit, isFx: isFx, isRecv: isRecv, isSec: isSec, cat: cat, topCat: topCat, catLabel: catLabel, catIcon: catIcon, catsOf: catsOf, topCats: topCats, subCats: subCats,
     stock: stock, method: method, acctIcon: acctIcon, groupedAccounts: groupedAccounts, groupNames: groupNames, methodLabel: methodLabel, visibleAccounts: visibleAccounts, paymentOptions: paymentOptions, depositOptions: depositOptions, securitiesOptions: securitiesOptions, stocksByAccount: stocksByAccount, transferOptions: transferOptions, receivables: receivables, ensurePerson: ensurePerson,
     periodOf: periodOf, periodKey: periodKey, shiftPeriod: shiftPeriod, currentPeriod: currentPeriod, yearRange: yearRange, monthStart: monthStart,
-    sortedTx: sortedTx, balances: balances, holdings: holdings, netWorth: netWorth, stockCostByAccount: stockCostByAccount, txs: txs, txText: txText, summary: summary, byCategory: byCategory, byMethod: byMethod, dailyExpenses: dailyExpenses, series: series, yearSeries: yearSeries, realized: realized,
+    sortedTx: sortedTx, balances: balances, holdings: holdings, netWorth: netWorth, stockCostByAccount: stockCostByAccount, txs: txs, txText: txText, summary: summary, byCategory: byCategory, byMethod: byMethod, dailyExpenses: dailyExpenses, series: series, yearSeries: yearSeries, savings: savings, isSavingAcct: isSavingAcct, realized: realized,
     budgetStatus: budgetStatus, adjustBalance: adjustBalance, occurrences: occurrences, generateDue: generateDue, upcoming: upcoming, suggestedAmount: suggestedAmount, makeTxFromRec: makeTxFromRec, syncSystemRecurring: syncSystemRecurring
   };
 })();
@@ -1693,10 +1717,10 @@ var TxSheet = (function () {
       var day = params.day && params.day >= per.from && params.day <= per.to ? params.day : (today >= per.from && today <= per.to ? today : per.from);
       var daily = M.dailyExpenses(per.from, per.to);
       /* 예산 */
-      var brows = bs.rows.filter(function (r) { return !r.sub; }).slice(0, 6);
+      var brows = bs.rows.slice(0, 6);
       var budgetHtml = brows.length ? '<div class="card budget-list">' + brows.map(function (r) {
         var warn = st.budgets.alert80 && !r.over && r.pct >= 80;
-        return h`<div class="budget"><span class="name">${r.cat.icon ? r.cat.icon + ' ' : ''}${r.cat.name}${r.over ? raw(' <span class="pill exp">초과</span>') : warn ? raw(' <span class="pill warn">80%</span>') : ''}</span><span class="amt ${r.over ? 'exp' : ''}"><b class="num">${U.fmt(Math.abs(r.left))}</b> ${r.over ? '초과' : '남음'}<small class="num">${U.fmt(r.used)} / ${U.fmt(r.budget)}</small></span><div class="bar"><i class="${r.over ? 'over' : ''}" style="width:${r.pct}%"></i></div></div>`;
+        return h`<div class="budget"><span class="name">${r.icon} ${r.name}${r.over ? raw(' <span class="pill exp">초과</span>') : warn ? raw(' <span class="pill warn">80%</span>') : ''}</span><span class="amt ${r.over ? 'exp' : ''}"><b class="num">${U.fmt(Math.abs(r.left))}</b> ${r.over ? '초과' : '남음'}<small class="num">${U.fmt(r.used)} / ${U.fmt(r.budget)}</small></span><div class="bar"><i class="${r.over ? 'over' : ''}" style="width:${r.pct}%"></i></div></div>`;
       }).join('') + '</div>' : '<div class="card"><p class="hint" style="margin:0">예산을 정하면 여기에 남은 금액이 보입니다. <a href="#" data-go="s-budget">예산 설정</a></p></div>';
       /* 달력 */
       var start = U.addDays(per.from, -U.dow(per.from)), end = U.addDays(per.to, 6 - U.dow(per.to)), cells = '', d = start;
@@ -1924,17 +1948,19 @@ var TxSheet = (function () {
     return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img"><defs><linearGradient id="g1" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".28"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>' + g + labels + '<path d="' + area + '" fill="url(#g1)"/><path d="M' + pts.join(' L') + '" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>' + dots + '<text class="hl" x="' + lx.toFixed(1) + '" y="' + Math.max(10, y(last.v) - 9).toFixed(1) + '" text-anchor="middle">' + U.compact(last.v) + '</text>' + xl + '</svg>';
   }
   function barChart(groups, opts) {
-    /* groups: [{label, vals:[{v,color}]}] */
+    /* groups: [{label, vals:[{v,color}]}]. 음수는 기준선 아래로 그린다 */
     opts = opts || {};
     var W = 340, H = 120, L = 10, R = 10, T = 22, B = 20, n = groups.length, k = groups[0] ? groups[0].vals.length : 1;
-    var max = 0; groups.forEach(function (g) { g.vals.forEach(function (v) { max = Math.max(max, Math.abs(v.v)); }); }); if (!max) max = 1;
-    var gw = (W - L - R) / n, bw = Math.min(26, (gw - 8) / k), out = '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + (H - B) + '" y2="' + (H - B) + '" stroke="var(--line)"/>';
+    var max = 0, min = 0; groups.forEach(function (g) { g.vals.forEach(function (v) { if (v.v > max) max = v.v; if (v.v < min) min = v.v; }); });
+    if (!max && !min) max = 1;
+    var negB = min < 0 ? 14 : 0, plotH = H - T - B - negB, scale = plotH / ((max - min) || 1), base = T + max * scale;
+    var gw = (W - L - R) / n, bw = Math.min(26, (gw - 8) / k), out = '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + base.toFixed(1) + '" y2="' + base.toFixed(1) + '" stroke="var(--line)"/>';
     groups.forEach(function (g, i) {
       var gx = L + gw * i + (gw - bw * k - 3 * (k - 1)) / 2;
       g.vals.forEach(function (v, j) {
-        var hh = Math.abs(v.v) / max * (H - T - B), x = gx + j * (bw + 3), y = H - B - hh;
-        out += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hh.toFixed(1) + '" rx="3" fill="' + v.color + '"' + (v.v < 0 ? ' opacity=".5"' : '') + '/>';
-        if (k === 1 && opts.labels !== false && v.v) out += '<text class="lbl" x="' + (x + bw / 2).toFixed(1) + '" y="' + (y - 4).toFixed(1) + '" text-anchor="middle">' + U.compact(v.v) + '</text>';
+        var hh = Math.abs(v.v) * scale, x = gx + j * (bw + 3), y = v.v >= 0 ? base - hh : base;
+        out += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hh.toFixed(1) + '" rx="3" fill="' + (v.v < 0 ? 'var(--expense)' : v.color) + '"/>';
+        if (k === 1 && opts.labels !== false && v.v) out += '<text class="lbl" x="' + (x + bw / 2).toFixed(1) + '" y="' + (v.v >= 0 ? y - 4 : y + hh + 11).toFixed(1) + '" text-anchor="middle"' + (v.v < 0 ? ' style="fill:var(--expense)"' : '') + '>' + (v.v < 0 ? '-' : '') + U.compact(v.v) + '</text>';
       });
       out += '<text x="' + (L + gw * i + gw / 2).toFixed(1) + '" y="' + (H - 5) + '" text-anchor="middle">' + U.esc(g.label) + '</text>';
     });
@@ -1974,7 +2000,7 @@ var TxSheet = (function () {
           return head + subs;
         }).join('');
         body = h`<div class="sec" style="margin-top:14px"><div class="sec-h"><h2>순자산 추이</h2><span class="sub muted" style="font-size:12px">${year ? p.y + '년 월말 기준' : '최근 6개월'}</span></div><div class="card">${raw(lineChart(ser.map(function (s) { return { v: s.net, label: s.label }; })))}<div class="legend"><span><i style="background:var(--accent)"></i>순자산 (자산 − 부채)</span><span class="muted">${ser.length > 1 ? (ser[ser.length - 1].net - ser[0].net >= 0 ? '+' : '') + U.fmt(ser[ser.length - 1].net - ser[0].net) : ''}</span></div></div></div>
-          <div class="sec"><div class="sec-h"><h2>월별 저축</h2><span class="sub muted" style="font-size:12px">수입 − 지출</span></div><div class="card">${raw(barChart(ser.map(function (s) { return { label: s.label, vals: [{ v: s.inc - s.exp, color: 'var(--accent)' }] }; })))}</div></div>
+          <div class="sec"><div class="sec-h"><h2>월별 저축</h2><span class="sub muted" style="font-size:12px">저축 계좌에 실제로 쌓인 돈 (넣은 돈 − 꺼낸 돈)</span></div><div class="card">${raw(barChart(ser.map(function (s) { return { label: s.label, vals: [{ v: s.sav, color: 'var(--accent)' }] }; })))}<div class="legend"><span class="muted">${year ? p.y + '년' : '6개월'} 합계 <span class="num">${U.fmt(U.sum(ser, function (s) { return s.sav; }))}</span> · 남은 돈(수입 − 지출)은 <span class="num">${U.fmt(U.sum(ser, function (s) { return s.inc - s.exp; }))}</span></span></div></div></div>
           <div class="sec"><div class="sec-h"><h2>자산 구성</h2><span class="sub muted" style="font-size:12px">총 <span class="num">${U.fmt(total)}</span></span></div><div class="card"><div class="stack">${raw(stack)}</div>${raw(compHtml || '<p class="hint" style="margin:0">자산이 없습니다.</p>')}</div><p class="hint">종류를 누르면 계정과 종목별로 펼쳐집니다. 증권은 예수금과 주식 매입액을 합친 금액입니다.</p></div>`;
       } else if (ST.tab === 'income') {
         var sells = M.realized(range.from, range.to), gain = U.sum(sells, function (s) { return s.gain; });
@@ -1988,7 +2014,7 @@ var TxSheet = (function () {
           <div class="sec"><div class="sec-h"><h2>월별 지출</h2></div><div class="card">${raw(barChart(ser.map(function (s) { return { label: s.label, vals: [{ v: s.exp, color: 'var(--expense)' }] }; })))}</div></div>
           <div class="sec"><div class="sec-h"><h2>지출 분류</h2><span class="sub muted" style="font-size:12px">총 <span class="num">${U.fmt(sum.exp)}</span></span></div><div class="card">${raw(catBars(M.byCategory(range.from, range.to, 'exp'), sum.exp, 'var(--accent)', { pct: true }))}</div></div>
           <div class="sec"><div class="sec-h"><h2>결제 수단별</h2></div><div class="card">${raw(catBars(M.byMethod(range.from, range.to), sum.exp, 'var(--expense)', { pct: true }))}</div></div>
-          ${!year ? raw('<div class="sec"><div class="sec-h"><h2>예산</h2><a href="#" data-go="s-budget">예산 설정</a></div><div class="card budget-list">' + (bs.total.budget ? '<div class="row" style="padding-bottom:6px;border-bottom:1px solid var(--line);margin-bottom:2px"><span style="font-weight:600">전체</span><span class="num" style="font-size:13px;color:var(--ink-2)">' + U.fmt(bs.total.used) + ' / ' + U.fmt(bs.total.budget) + '</span></div>' : '') + (bs.rows.length ? bs.rows.map(function (r) { return '<div class="budget"><span class="name">' + (r.sub ? '└ ' : '') + U.esc(r.cat.name) + (r.over ? ' <span class="pill exp">+' + U.fmt(-r.left) + ' 초과</span>' : '') + '</span><span class="amt num ' + (r.over ? 'exp' : '') + '">' + U.fmt(r.used) + ' / ' + U.fmt(r.budget) + '</span><div class="bar"><i class="' + (r.over ? 'over' : '') + '" style="width:' + r.pct + '%"></i></div></div>'; }).join('') : '<p class="hint" style="margin:0">분류별 예산이 없습니다.</p>') + '</div></div>') : ''}`;
+          ${!year ? raw('<div class="sec"><div class="sec-h"><h2>예산</h2><a href="#" data-go="s-budget">예산 설정</a></div><div class="card budget-list">' + (bs.total.budget ? '<div class="row" style="padding-bottom:6px;border-bottom:1px solid var(--line);margin-bottom:2px"><span style="font-weight:600">전체</span><span class="num" style="font-size:13px;color:var(--ink-2)">' + U.fmt(bs.total.used) + ' / ' + U.fmt(bs.total.budget) + '</span></div>' : '') + (bs.rows.length ? bs.rows.map(function (r) { return '<div class="budget"><span class="name">' + r.icon + ' ' + U.esc(r.name) + (r.over ? ' <span class="pill exp">+' + U.fmt(-r.left) + ' 초과</span>' : '') + '</span><span class="amt num ' + (r.over ? 'exp' : '') + '">' + U.fmt(r.used) + ' / ' + U.fmt(r.budget) + '</span><div class="bar"><i class="' + (r.over ? 'over' : '') + '" style="width:' + r.pct + '%"></i></div></div>'; }).join('') : '<p class="hint" style="margin:0">예산 항목이 없습니다.</p>') + '</div></div>') : ''}`;
       }
       return h`<div class="topline">${raw(UI.monthNav('statNav', year))}<div class="seg" id="statMode"><button type="button" data-m="month" class="${!year ? 'on' : ''}">월</button><button type="button" data-m="year" class="${year ? 'on' : ''}">연</button></div></div>
         <div class="subtabs" id="statTabs">${raw([['asset', '자산'], ['income', '수입'], ['expense', '지출']].map(function (t) { return '<button type="button" data-t="' + t[0] + '" class="' + (ST.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join(''))}</div>
@@ -2177,6 +2203,7 @@ var TxSheet = (function () {
   UI.register('more', {
     root: true,
     render: function () {
+      budgetDraft = null;
       var st = S(), b = st.settings.backup, bal = M.balances(), recv = M.receivables(true);
       var bstat = !Store.backupConfigured() ? '<span class="dot off"></span>백업 설정 안 됨' : b.status === 'error' ? '<span class="dot err"></span>백업 실패' : '<span class="dot"></span>Google Drive 자동 백업';
       var bsub = !Store.backupConfigured() ? '설정에서 Apps Script 웹 앱 주소를 넣으세요' : (b.lastAt ? '마지막 백업 ' + new Date(b.lastAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' · ' + (b.auto ? (b.mode === 'daily' ? '하루 1회' : '변경될 때마다') : '수동') : '아직 백업한 적 없음') + (b.status === 'error' && b.error ? ' · ' + b.error : '');
@@ -2195,7 +2222,7 @@ var TxSheet = (function () {
           <div class="srow tap" data-go="s-general"><div>월 시작일, 테마, 입력 기본값</div><span class="chev">›</span></div>
           <div class="srow tap" data-go="s-data"><div>파일로 내보내기 / 불러오기</div><span class="chev">›</span></div>
         </div></div>
-        <p class="hint" style="text-align:center">일상 가계부 · 빌드 1129-2101 · 데이터는 이 기기의 브라우저에 저장됩니다</p>`;
+        <p class="hint" style="text-align:center">일상 가계부 · 빌드 1201-2007 · 데이터는 이 기기의 브라우저에 저장됩니다</p>`;
     },
     mount: function (root) {
       goBinder(root);
@@ -2339,7 +2366,7 @@ var TxSheet = (function () {
         (credit ? '<div class="grp">신용카드 설정</div><div class="card form">' + fld('결제일', sel('aBillDay', dayItems(), a.billingDay || 14)) + fld('결제 계좌', sel('aPayFrom', others.map(function (x) { return { value: x.id, label: (x.group ? x.group + ' · ' : '') + x.name }; }), a.payFromId, '선택')) + tog('aAutoBill', a.autoBill !== false, '결제일에 이체 항목 자동 생성') + '</div><p class="hint">결제일이 되면 "결제 계좌 → 이 카드" 이체가 금액 비워진 채로 홈 일정에 표시됩니다. 청구서를 보고 금액만 채우면 됩니다.</p>' : '') +
         (t.saving ? '<div class="grp">납입 설정</div><div class="card form">' + fld('만기일', '<input id="aMaturity" type="date" value="' + (a.maturity || '') + '">') + fld('월 납입액', '<input id="aMonthly" type="text" inputmode="numeric" class="num" value="' + (a.monthlyAmt ? U.fmt(a.monthlyAmt) : '') + '" placeholder="0">') + fld('납입일', sel('aPayDay', dayItems(), a.payDay || 25)) + fld('출금 통장', sel('aPayFrom', others.map(function (x) { return { value: x.id, label: (x.group ? x.group + ' · ' : '') + x.name }; }), a.payFromId, '선택')) + tog('aAutoDep', a.autoDeposit !== false, '납입일에 이체 자동 생성') + '</div><p class="hint">납입일마다 "출금 통장 → 이 계정" 이체가 자동으로 추가됩니다. 지출이 아니라 자산 이동이라 월 지출 통계에는 잡히지 않습니다.</p>' : '') +
         (hasMethods ? '<div class="grp">결제 수단</div><div class="card list" id="aMethods">' + methodsHtml(a.methods) + '</div><p class="hint">결제 수단은 이름표일 뿐이고 돈은 전부 이 계정에서 빠집니다. 종류 표시를 누르면 카드와 페이 · 이체 사이를 바꿀 수 있고, 지출 입력에서 현금 / 카드 / 페이로 나뉘어 보입니다.</p>' : '') +
-        '<div class="grp">기타</div><div class="card form">' + tog('aHidden', a.hidden, '비활성화') + '</div><p class="hint">비활성화하면 입력 화면, 자산, 순자산에서 빠집니다. 기록은 남고, 계정 관리의 "비활성 계정"에서 다시 켤 수 있습니다.</p>' +
+        '<div class="grp">기타</div><div class="card form">' + (credit ? '' : tog('aSaving', isNew ? !!t.saving : M.isSavingAcct(a), '저축으로 계산')) + tog('aHidden', a.hidden, '비활성화') + '</div>' + (credit ? '' : '<p class="hint">켜두면 다른 계정에서 이 계정으로 옮긴 돈이 통계의 "월별 저축"에 잡힙니다. 적금·예금, 저축보험·연금은 기본으로 켜져 있습니다.</p>') + '<p class="hint">비활성화하면 입력 화면, 자산, 순자산에서 빠집니다. 기록은 남고, 계정 관리의 "비활성 계정"에서 다시 켤 수 있습니다.</p>' +
         (isNew ? '' : '<button type="button" class="danger" id="aDelete">' + (txCount ? '계정 삭제 (내역 ' + txCount + '건)' : '계정 삭제') + '</button>' + (txCount ? '<p class="hint">내역이 있는 계정은 삭제 대신 비활성화를 권장합니다. 삭제하면 그 내역도 함께 지워집니다.</p>' : ''));
     },
     mount: function (root, p) {
@@ -2381,6 +2408,7 @@ var TxSheet = (function () {
         var name = val('aName', root); if (!name) { UI.toast('이름을 입력하세요'); U.el('#aName', root).focus(); return; }
         var credit = t.kind === 'credit';
         var o = { name: name, typeId: t.id, currency: credit ? 'KRW' : (curSel ? curSel.value : 'KRW'), initBalance: credit ? 0 : U.parseNum(val('aInit', root)), initRate: U.parseNum(val('aInitRate', root)) || 0, startDate: val('aStart', root) || U.today(), hidden: isOn('aHidden', root), methods: draft.methods || [] };
+        if (!credit) o.isSaving = isOn('aSaving', root);
         if (credit) { o.billingDay = parseInt(val('aBillDay', root), 10) || 14; o.payFromId = val('aPayFrom', root) || null; o.autoBill = isOn('aAutoBill', root); }
         if (t.saving) { o.maturity = val('aMaturity', root) || null; o.monthlyAmt = U.parseInt0(val('aMonthly', root)); o.payDay = parseInt(val('aPayDay', root), 10) || 25; o.payFromId = val('aPayFrom', root) || null; o.autoDeposit = isOn('aAutoDep', root); }
         if (a) Object.assign(a, o); else { a = Object.assign({ id: draft.id }, o); st.accounts.push(a); }
@@ -2438,8 +2466,8 @@ var TxSheet = (function () {
         '<div class="seg full" id="catTab"><button type="button" data-t="exp" class="' + (catTab === 'exp' ? 'on' : '') + '">지출 ' + M.catsOf('exp').length + '</button><button type="button" data-t="inc" class="' + (catTab === 'inc' ? 'on' : '') + '">수입 ' + M.catsOf('inc').length + '</button></div>' +
         '<div class="card list" style="margin-top:12px">' + tops.map(function (c, i) {
           var subs = M.subCats(c.id);
-          return h`<div class="srow tap" data-go="s-category-edit" data-id="${c.id}" data-sort="${c.id}" data-sort-group="top"><div><span class="ci">${c.icon || ''}</span>${c.name}<div class="d">${c.budget ? '예산 ' + U.fmt(c.budget) : ''}${subs.length ? (c.budget ? ' · ' : '') + '소분류 ' + subs.length : ''}</div></div><span class="chev">›</span>${raw(UI.handle())}</div>` +
-            subs.map(function (s) { return h`<div class="srow sub tap" data-go="s-category-edit" data-id="${s.id}" data-sort="${s.id}" data-sort-group="sub:${c.id}"><div>${s.name}${s.budget ? raw(' <span class="pill neu">예산 ' + U.fmt(s.budget) + '</span>') : ''}</div><span class="chev">›</span>${raw(UI.handle())}</div>`; }).join('') +
+          return h`<div class="srow tap" data-go="s-category-edit" data-id="${c.id}" data-sort="${c.id}" data-sort-group="top"><div><span class="ci">${c.icon || ''}</span>${c.name}<div class="d">${subs.length ? '소분류 ' + subs.length : ''}</div></div><span class="chev">›</span>${raw(UI.handle())}</div>` +
+            subs.map(function (s) { return h`<div class="srow sub tap" data-go="s-category-edit" data-id="${s.id}" data-sort="${s.id}" data-sort-group="sub:${c.id}"><div>${s.name}</div><span class="chev">›</span>${raw(UI.handle())}</div>`; }).join('') +
             (catTab === 'exp' ? h`<div class="srow sub add tap" data-go="s-category-edit" data-parent="${c.id}"><div>+ 소분류 추가</div></div>` : '');
         }).join('') + '</div><p class="hint">⠿ 를 끌어 순서를 바꿉니다. 대분류는 대분류끼리, 소분류는 같은 대분류 안에서 움직입니다. 입력 화면의 분류 목록도 이 순서를 따릅니다.</p>';
     },
@@ -2467,9 +2495,9 @@ var TxSheet = (function () {
         '<div class="card form">' + fld('이름', '<input id="cName" type="text" value="' + U.esc(c ? c.name : '') + '" placeholder="예: 장보기">') +
         fld('유형', '<span class="seg small" id="cType"><button type="button" data-t="exp" class="' + (type === 'exp' ? 'on' : '') + '">지출</button><button type="button" data-t="inc" class="' + (type === 'inc' ? 'on' : '') + '">수입</button></span>') +
         (type === 'exp' ? fld('상위 분류', sel('cParent', tops.map(function (x) { return { value: x.id, label: (x.icon || '') + ' ' + x.name }; }), parentId || '', '없음 (대분류)')) : '') +
-        fld('월 예산', '<input id="cBudget" type="text" inputmode="numeric" class="num" value="' + (c && c.budget ? U.fmt(c.budget) : '') + '" placeholder="없음">') + '</div>' +
+        '</div>' +
         '<div id="cIconBox" ' + (parentId ? 'hidden' : '') + '><div class="grp">아이콘</div><div class="card"><div class="icons" id="cIcons">' + icons.map(function (ic) { return '<button type="button" data-ic="' + ic + '" class="' + (c && c.icon === ic ? 'on' : '') + '">' + ic + '</button>'; }).join('') + '</div><label class="field" style="border:0;cursor:text"><span class="k">직접 입력</span><span class="v"><input id="cIcon" type="text" inputmode="text" placeholder="이모지를 붙여 넣으세요" value="' + U.esc(c ? c.icon || '' : '') + '"></span></label></div><p class="hint">소분류는 대분류의 아이콘을 그대로 씁니다.</p></div>' +
-        '<p class="hint">상위 분류를 "없음"으로 두면 대분류가 됩니다. 소분류에 예산을 따로 걸면 대분류 예산 안에서 그 몫만 별도로 추적합니다.</p>' +
+        '<p class="hint">상위 분류를 "없음"으로 두면 대분류가 됩니다. 예산은 설정 › 예산에서 항목으로 정합니다.</p>' +
         (c ? '<button type="button" class="danger" id="cDelete">카테고리 삭제' + (txCount ? ' (내역 ' + txCount + '건)' : '') + '</button><p class="hint">삭제하면 이 분류의 내역은 상위 분류(대분류면 "기타")로 옮겨집니다.</p>' : '');
     },
     mount: function (root, p) {
@@ -2481,9 +2509,9 @@ var TxSheet = (function () {
         if (e.target.id === 'cIcon') { e.target.focus(); return; }
         if (e.target.closest('[data-act="save"]')) {
           var name = val('cName', root); if (!name) { UI.toast('이름을 입력하세요'); return; }
-          var parentId = type === 'exp' ? (val('cParent', root) || null) : null, budget = U.parseInt0(val('cBudget', root)), icon = parentId ? '' : val('cIcon', root);
-          if (c) { c.name = name; c.parentId = parentId; c.budget = budget; c.icon = icon; }
-          else st.categories.push({ id: U.uid(), name: name, icon: icon, type: type, parentId: parentId, budget: budget, order: st.categories.length });
+          var parentId = type === 'exp' ? (val('cParent', root) || null) : null, icon = parentId ? '' : val('cIcon', root);
+          if (c) { c.name = name; c.parentId = parentId; c.icon = icon; }
+          else st.categories.push({ id: U.uid(), name: name, icon: icon, type: type, parentId: parentId, order: st.categories.length });
           Store.save('cat'); UI.back(); return;
         }
         if (e.target.id === 'cDelete') {
@@ -2493,6 +2521,8 @@ var TxSheet = (function () {
             var target = c.parentId || (type === 'exp' ? 'c_etc' : 'i_etc'), ids = [c.id].concat(subs.map(function (s) { return s.id; }));
             st.transactions.forEach(function (t) { if (ids.indexOf(t.catId) > -1) t.catId = target; });
             st.recurring.forEach(function (r) { if (ids.indexOf(r.catId) > -1) r.catId = target; });
+            (st.budgets.items || []).forEach(function (it) { it.catIds = (it.catIds || []).filter(function (x) { return ids.indexOf(x) < 0; }); });
+            st.budgets.items = (st.budgets.items || []).filter(function (it) { return it.catIds.length; });
             st.categories = st.categories.filter(function (x) { return ids.indexOf(x.id) < 0; }); Store.save('cat'); UI.back();
           });
         }
@@ -2612,27 +2642,56 @@ var TxSheet = (function () {
   });
 
   /* ================= 예산 ================= */
+  var budgetDraft = null; /* {total, items:[{id,name,amount,catIds}]} */
+  function catChipLabel(id) { var c = M.cat(id); if (!c) return '?'; return c.parentId ? (M.cat(c.parentId) || {}).name + ' › ' + c.name : c.name; }
   UI.register('s-budget', {
     tab: 'more', noFab: true,
     render: function () {
-      var st = S(), tops = M.topCats('exp'), sumCat = U.sum(tops, function (c) { return c.budget || 0; });
+      var st = S();
+      if (!budgetDraft) budgetDraft = { total: st.budgets.total || 0, items: U.clone(st.budgets.items || []) };
+      var d = budgetDraft, sumItems = U.sum(d.items, function (it) { return it.amount || 0; });
       return UI.subhead('예산', 'more', { act: 'save', label: '저장' }) +
-        '<div class="card form">' + fld('월 전체 예산', '<input id="bTotal" type="text" inputmode="numeric" class="num" value="' + (st.budgets.total ? U.fmt(st.budgets.total) : '') + '" placeholder="없음">') + fld('대분류 합계', '<span class="num muted">' + U.fmt(sumCat) + '</span>') + '</div>' +
-        '<p class="hint">전체 예산은 분류별 합계와 따로 정할 수 있습니다. 홈의 "남은 예산"은 전체 예산 기준입니다.</p>' +
-        '<div class="grp">분류별</div><div class="card list">' + tops.map(function (c) { return h`<div class="brow"><span class="ci">${c.icon || ''}</span><span class="n">${c.name}</span><input class="in num" data-cat="${c.id}" type="text" inputmode="numeric" value="${c.budget ? U.fmt(c.budget) : ''}" placeholder="없음"></div>` + M.subCats(c.id).map(function (s) { return h`<div class="brow sub"><span class="ci"></span><span class="n">└ ${s.name}</span><input class="in num" data-cat="${s.id}" type="text" inputmode="numeric" value="${s.budget ? U.fmt(s.budget) : ''}" placeholder="없음"></div>`; }).join(''); }).join('') + '</div>' +
+        '<div class="card form">' + fld('월 전체 예산', '<input id="bTotal" type="text" inputmode="numeric" class="num" value="' + (d.total ? U.fmt(d.total) : '') + '" placeholder="없음">') + fld('항목 합계', '<span class="num muted">' + U.fmt(sumItems) + '</span>') + '</div>' +
+        '<p class="hint">전체 예산은 항목 합계와 따로 정할 수 있습니다. 홈의 "남은 예산"은 전체 예산 기준입니다.</p>' +
+        '<div class="grp">예산 항목</div>' +
+        (d.items.length ? d.items.map(function (it, i) {
+          return h`<div class="card" style="margin-bottom:8px" data-item="${i}"><div class="row"><input class="bname" data-name="${i}" type="text" value="${it.name || ''}" placeholder="항목 이름 (예: 먹는 돈)"><span style="display:flex;align-items:center;gap:4px"><input class="in num" data-i="${i}" type="text" inputmode="numeric" value="${it.amount ? U.fmt(it.amount) : ''}" placeholder="0"><button type="button" class="ghost" data-rm="${i}" aria-label="빼기" style="padding:4px 6px;color:var(--ink-3)">✕</button></span></div>
+            <div class="chipset tap" data-cats="${i}" style="margin-top:8px">${raw((it.catIds || []).map(function (id) { return '<button type="button" class="on" tabindex="-1">' + U.esc(catChipLabel(id)) + '</button>'; }).join('') + '<button type="button" class="more">' + ((it.catIds || []).length ? '분류 바꾸기' : '+ 분류 고르기') + '</button>')}</div></div>`;
+        }).join('') : '<div class="card"><p class="hint" style="margin:0">아직 항목이 없습니다. 아래에서 추가하세요.</p></div>') +
+        '<button type="button" class="save secondary" id="bAdd" style="margin-top:10px">+ 항목 추가</button>' +
+        '<p class="hint">항목 하나에 분류를 여러 개 묶을 수 있습니다. 대분류를 고르면 그 소분류 지출까지 포함됩니다.</p>' +
         '<div class="grp">옵션</div><div class="card form">' + tog('bAlert', st.budgets.alert80, '예산 80% 도달 시 홈에 표시') + '</div>';
     },
     mount: function (root) {
       bindToggles(root);
+      var d = budgetDraft;
+      function syncInputs() { d.total = U.parseInt0(val('bTotal', root)); U.els('.in[data-i]', root).forEach(function (i) { var it = d.items[parseInt(i.dataset.i, 10)]; if (it) it.amount = U.parseInt0(i.value); }); U.els('.bname[data-name]', root).forEach(function (i) { var it = d.items[parseInt(i.dataset.name, 10)]; if (it) it.name = i.value.trim(); }); }
+      function pickCats(it) {
+        var chosen = (it.catIds || []).slice();
+        var html = '<div class="sheet-h"><span></span><b>분류 고르기</b><button type="button" class="ghost" id="pcDone">적용</button></div><div class="grp">지출 분류</div><div class="chipset" id="pcList">' + M.topCats('exp').map(function (c) { return '<button type="button" data-c="' + c.id + '" class="' + (chosen.indexOf(c.id) > -1 ? 'on' : '') + '">' + U.esc(c.name) + '</button>' + M.subCats(c.id).map(function (sc) { return '<button type="button" class="sub ' + (chosen.indexOf(sc.id) > -1 ? 'on' : '') + '" data-c="' + sc.id + '">' + U.esc(c.name + ' › ' + sc.name) + '</button>'; }).join(''); }).join('') + '</div><p class="hint">대분류를 고르면 소분류는 따로 안 골라도 됩니다.</p>';
+        var sh = UI.sheet(html, { mount: function (r) {
+          r.addEventListener('click', function (e) {
+            var b = e.target.closest('button'); if (!b) return;
+            if (b.dataset.c) { b.classList.toggle('on'); return; }
+            if (b.id === 'pcDone') { it.catIds = U.els('#pcList button.on', r).map(function (x) { return x.dataset.c; }); if (!it.name) { var f = M.cat(it.catIds[0]); if (f) it.name = f.name; } UI.closeSheet(sh); UI.refresh(); }
+          });
+        } });
+      }
       root.addEventListener('click', function (e) {
-        if (!e.target.closest('[data-act="save"]')) return;
-        var st = S(); st.budgets.total = U.parseInt0(val('bTotal', root)); st.budgets.alert80 = isOn('bAlert', root);
-        U.els('.in[data-cat]', root).forEach(function (i) { var c = M.cat(i.dataset.cat); if (c) c.budget = U.parseInt0(i.value); });
-        Store.save('budget'); UI.toast('저장됨'); UI.back();
+        var rm = e.target.closest('[data-rm]'); if (rm) { syncInputs(); d.items.splice(parseInt(rm.dataset.rm, 10), 1); UI.refresh(); return; }
+        var cs = e.target.closest('[data-cats]'); if (cs) { syncInputs(); pickCats(d.items[parseInt(cs.dataset.cats, 10)]); return; }
+        if (e.target.closest('#bAdd')) { syncInputs(); var it = { id: U.uid(), name: '', amount: 0, catIds: [] }; d.items.push(it); pickCats(it); return; }
+        if (e.target.closest('[data-act="save"]')) {
+          syncInputs();
+          var bad = d.items.filter(function (it) { return !(it.catIds && it.catIds.length); });
+          if (bad.length) { UI.toast('분류를 고르지 않은 항목이 있습니다'); return; }
+          var st = S(); st.budgets.total = d.total; st.budgets.alert80 = isOn('bAlert', root);
+          st.budgets.items = d.items.map(function (it) { return { id: it.id || U.uid(), name: it.name || catChipLabel(it.catIds[0]), amount: it.amount || 0, catIds: it.catIds }; });
+          budgetDraft = null; Store.save('budget'); UI.toast('저장됨'); UI.back();
+        }
       });
     }
   });
-
   /* ================= 주식 종목 ================= */
   UI.register('s-stocks', {
     tab: 'more',
