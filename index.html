@@ -1868,9 +1868,12 @@ var TxSheet = (function () {
     root: true,
     render: function () {
       var st = S(), nw = M.netWorth(), hold = nw.hold, bal = nw.bal, col = st.settings.collapsed || {};
-      var list = st.accounts.filter(function (a) { return !a.archived && !a.hidden && !M.isRecv(a); }), acctHtml = '', scost = M.stockCostByAccount();
+      var list = st.accounts.filter(function (a) { return !a.archived && !a.hidden && !M.isRecv(a); }), acctHtml = '', scost = M.stockCostByAccount(), acctTotal = 0;
+      function acctValue(a) { var b = bal[a.id] || { krw: 0 }; return b.krw + (M.isSec(a) ? (scost[a.id] || 0) : 0); }
+      list.forEach(function (a) { acctTotal += acctValue(a); });
       M.groupedAccounts(list).forEach(function (tg) {
-        acctHtml += '<div class="grp">' + U.esc((tg.type.icon || '') + ' ' + tg.type.name) + '</div><div class="card list">';
+        var tsum = 0; tg.groups.forEach(function (g) { g.accts.forEach(function (a) { tsum += acctValue(a); }); });
+        acctHtml += '<div class="grp" style="display:flex;justify-content:space-between"><span>' + U.esc((tg.type.icon || '') + ' ' + tg.type.name) + '</span><span class="num ' + (tsum < 0 ? 'exp' : '') + '" style="font-weight:500">' + U.fmt(tsum) + '</span></div><div class="card list">';
         tg.groups.forEach(function (g) {
           var sum = U.sum(g.accts, function (a) { return bal[a.id] ? bal[a.id].krw : 0; }), closed = !!col[g.key];
 
@@ -1898,7 +1901,7 @@ var TxSheet = (function () {
       var recv = M.receivables(true), bal = nw.bal;
       return h`<div class="topline"><h1>자산</h1><span class="sub">${U.shortDate(U.today())} 기준</span></div>
         <div class="hero"><div class="lbl">순자산</div><div class="big num">${U.fmt(nw.net)}<span style="font-size:18px;color:var(--ink-3);margin-left:4px">원</span></div><div class="grid"><div><div class="lbl">자산</div><div class="v num">${U.fmt(nw.assets)}</div></div><div><div class="lbl">부채</div><div class="v num ${nw.debts ? 'exp' : ''}">${nw.debts ? '-' + U.fmt(nw.debts) : '0'}</div></div></div></div>
-        <div class="sec"><div class="sec-h"><h2>계정</h2><a href="#" data-go="s-accounts">관리</a></div>${raw(acctHtml || '<div class="card"><p class="hint" style="margin:0">계정이 없습니다.</p></div>')}
+        <div class="sec"><div class="sec-h"><h2>계정</h2><span class="sub"><b class="num ${acctTotal < 0 ? 'exp' : ''}" style="color:var(--ink);font-size:14px">${U.fmt(acctTotal)}</b> <a href="#" data-go="s-accounts" style="margin-left:8px">관리</a></span></div>${raw(acctHtml || '<div class="card"><p class="hint" style="margin:0">계정이 없습니다.</p></div>')}
         ${recv.length ? raw('<div class="grp">받을 돈</div><div class="card list"><div class="acct tap" data-go="s-owed"><div><div class="n">🤝 받을 돈 ' + recv.length + '명</div><div class="s">' + U.esc(recv.map(function (a) { return a.name + ' ' + U.fmt(bal[a.id].krw); }).join(' · ')) + '</div></div><div class="v num">' + U.fmt(nw.receivable) + '</div></div></div>') : ''}</div>
         <div class="sec"><div class="sec-h"><h2>보유 주식</h2><span class="pill neu">매입가 기준 ${U.fmt(nw.stocksCost)}</span></div>${raw(stockHtml)}</div>`;
     },
@@ -1930,7 +1933,7 @@ var TxSheet = (function () {
   }
 
   /* ================= 통계 ================= */
-  var ST = { mode: 'month', tab: 'asset' };
+  var ST = { mode: 'month', tab: 'asset', acct: null };
   function lineChart(series, opts) {
     opts = opts || {};
     var W = 340, H = 170, L = 50, R = 12, T = 18, B = 30, n = series.length;
@@ -1977,6 +1980,20 @@ var TxSheet = (function () {
       return line;
     }).join('');
   }
+  /* 계정별 월별 추이: 고른 계정의 기간말 잔액 */
+  function acctTrendHtml(ser, year) {
+    var st = S(), accts = st.accounts.filter(function (a) { return !a.archived && !a.hidden && !M.isRecv(a); });
+    if (!accts.length) return '';
+    if (!ST.acct || !U.by(accts)[ST.acct]) ST.acct = accts[0].id;
+    var a = M.acct(ST.acct), vals = ser.map(function (s) { var b = M.balances(s.to)[a.id] || { krw: 0 }, v = b.krw + (M.isSec(a) ? (M.stockCostByAccount(s.to)[a.id] || 0) : 0); return { v: Math.round(v), label: s.label }; });
+    var first = vals[0].v, last = vals[vals.length - 1].v, diff = last - first;
+    var opts = '';
+    M.groupedAccounts(accts).forEach(function (tg) { opts += '<optgroup label="' + U.esc(tg.type.name) + '">' + tg.groups.map(function (g) { return g.accts.map(function (x) { return '<option value="' + x.id + '"' + (x.id === a.id ? ' selected' : '') + '>' + U.esc(x.name) + '</option>'; }).join(''); }).join('') + '</optgroup>'; });
+    return '<div class="sec"><div class="sec-h"><h2>계정별 추이</h2><span class="sub muted" style="font-size:12px">' + (year ? '월말 잔액' : '최근 6개월 월말 잔액') + '</span></div>' +
+      '<div class="card"><div class="field" style="padding-top:0"><span class="k">계정</span><span class="v"><select id="trendAcct">' + opts + '</select><span class="chev">›</span></span></div>' +
+      lineChart(vals) + '<div class="legend"><span><i style="background:var(--accent)"></i>' + U.esc(a.name) + (M.isSec(a) ? ' (예수금 + 주식 매입액)' : M.isFx(a) ? ' (원화 환산)' : '') + '</span><span class="muted">' + (ser.length > 1 ? (diff >= 0 ? '+' : '') + U.fmt(diff) : '') + '</span></div>' +
+      '<div class="catbar" style="grid-template-columns:1fr;padding-top:10px"><div style="display:grid;grid-template-columns:repeat(' + vals.length + ',1fr);text-align:center;font-size:11px;color:var(--ink-2)">' + vals.map(function (v) { return '<div><div class="muted">' + U.esc(v.label) + '</div><div class="num">' + U.compact(v.v) + '</div></div>'; }).join('') + '</div></div></div></div>';
+  }
   UI.register('stats', {
     root: true,
     render: function (params) {
@@ -2001,7 +2018,8 @@ var TxSheet = (function () {
         }).join('');
         body = h`<div class="sec" style="margin-top:14px"><div class="sec-h"><h2>순자산 추이</h2><span class="sub muted" style="font-size:12px">${year ? p.y + '년 월말 기준' : '최근 6개월'}</span></div><div class="card">${raw(lineChart(ser.map(function (s) { return { v: s.net, label: s.label }; })))}<div class="legend"><span><i style="background:var(--accent)"></i>순자산 (자산 − 부채)</span><span class="muted">${ser.length > 1 ? (ser[ser.length - 1].net - ser[0].net >= 0 ? '+' : '') + U.fmt(ser[ser.length - 1].net - ser[0].net) : ''}</span></div></div></div>
           <div class="sec"><div class="sec-h"><h2>월별 저축</h2><span class="sub muted" style="font-size:12px">저축 계좌에 실제로 쌓인 돈 (넣은 돈 − 꺼낸 돈)</span></div><div class="card">${raw(barChart(ser.map(function (s) { return { label: s.label, vals: [{ v: s.sav, color: 'var(--accent)' }] }; })))}<div class="legend"><span class="muted">${year ? p.y + '년' : '6개월'} 합계 <span class="num">${U.fmt(U.sum(ser, function (s) { return s.sav; }))}</span> · 남은 돈(수입 − 지출)은 <span class="num">${U.fmt(U.sum(ser, function (s) { return s.inc - s.exp; }))}</span></span></div></div></div>
-          <div class="sec"><div class="sec-h"><h2>자산 구성</h2><span class="sub muted" style="font-size:12px">총 <span class="num">${U.fmt(total)}</span></span></div><div class="card"><div class="stack">${raw(stack)}</div>${raw(compHtml || '<p class="hint" style="margin:0">자산이 없습니다.</p>')}</div><p class="hint">종류를 누르면 계정과 종목별로 펼쳐집니다. 증권은 예수금과 주식 매입액을 합친 금액입니다.</p></div>`;
+          <div class="sec"><div class="sec-h"><h2>자산 구성</h2><span class="sub muted" style="font-size:12px">총 <span class="num">${U.fmt(total)}</span></span></div><div class="card"><div class="stack">${raw(stack)}</div>${raw(compHtml || '<p class="hint" style="margin:0">자산이 없습니다.</p>')}</div><p class="hint">종류를 누르면 계정과 종목별로 펼쳐집니다. 증권은 예수금과 주식 매입액을 합친 금액입니다.</p></div>
+          ${raw(acctTrendHtml(ser, year))}`;
       } else if (ST.tab === 'income') {
         var sells = M.realized(range.from, range.to), gain = U.sum(sells, function (s) { return s.gain; });
         body = h`<div class="kpi"><div><div class="k">${year ? p.y + '년' : '이 달'} 수입</div><div class="v num inc">${U.fmt(sum.inc)}</div></div><div><div class="k">월 평균 (${avgN}개월)</div><div class="v num">${U.fmt(avg.inc)}</div></div></div>
@@ -2028,6 +2046,7 @@ var TxSheet = (function () {
         var c = e.target.closest('[data-collapse]'); if (c) { var col = S().settings.collapsed || (S().settings.collapsed = {}); col[c.dataset.collapse] = !col[c.dataset.collapse]; Store.save('ui'); UI.refresh(); return; }
         var g = e.target.closest('[data-go]'); if (g) { e.preventDefault(); UI.go(g.dataset.go); }
       });
+      var ta = U.el('#trendAcct', root); if (ta) ta.addEventListener('change', function () { ST.acct = ta.value; var sc = window.scrollY; UI.refresh(); window.scrollTo(0, sc); });
     }
   });
 
@@ -2222,7 +2241,7 @@ var TxSheet = (function () {
           <div class="srow tap" data-go="s-general"><div>월 시작일, 테마, 입력 기본값</div><span class="chev">›</span></div>
           <div class="srow tap" data-go="s-data"><div>파일로 내보내기 / 불러오기</div><span class="chev">›</span></div>
         </div></div>
-        <p class="hint" style="text-align:center">일상 가계부 · 빌드 1201-2007 · 데이터는 이 기기의 브라우저에 저장됩니다</p>`;
+        <p class="hint" style="text-align:center">일상 가계부 · 빌드 1201-2018 · 데이터는 이 기기의 브라우저에 저장됩니다</p>`;
     },
     mount: function (root) {
       goBinder(root);
