@@ -1868,9 +1868,8 @@ var TxSheet = (function () {
     root: true,
     render: function () {
       var st = S(), nw = M.netWorth(), hold = nw.hold, bal = nw.bal, col = st.settings.collapsed || {};
-      var list = st.accounts.filter(function (a) { return !a.archived && !a.hidden && !M.isRecv(a); }), acctHtml = '', scost = M.stockCostByAccount(), acctTotal = 0;
+      var list = st.accounts.filter(function (a) { return !a.archived && !a.hidden && !M.isRecv(a); }), acctHtml = '', scost = M.stockCostByAccount();
       function acctValue(a) { var b = bal[a.id] || { krw: 0 }; return b.krw + (M.isSec(a) ? (scost[a.id] || 0) : 0); }
-      list.forEach(function (a) { acctTotal += acctValue(a); });
       M.groupedAccounts(list).forEach(function (tg) {
         var tsum = 0; tg.groups.forEach(function (g) { g.accts.forEach(function (a) { tsum += acctValue(a); }); });
         acctHtml += '<div class="grp" style="display:flex;justify-content:space-between"><span>' + U.esc((tg.type.icon || '') + ' ' + tg.type.name) + '</span><span class="num ' + (tsum < 0 ? 'exp' : '') + '" style="font-weight:500">' + U.fmt(tsum) + '</span></div><div class="card list">';
@@ -1901,7 +1900,7 @@ var TxSheet = (function () {
       var recv = M.receivables(true), bal = nw.bal;
       return h`<div class="topline"><h1>자산</h1><span class="sub">${U.shortDate(U.today())} 기준</span></div>
         <div class="hero"><div class="lbl">순자산</div><div class="big num">${U.fmt(nw.net)}<span style="font-size:18px;color:var(--ink-3);margin-left:4px">원</span></div><div class="grid"><div><div class="lbl">자산</div><div class="v num">${U.fmt(nw.assets)}</div></div><div><div class="lbl">부채</div><div class="v num ${nw.debts ? 'exp' : ''}">${nw.debts ? '-' + U.fmt(nw.debts) : '0'}</div></div></div></div>
-        <div class="sec"><div class="sec-h"><h2>계정</h2><span class="sub"><b class="num ${acctTotal < 0 ? 'exp' : ''}" style="color:var(--ink);font-size:14px">${U.fmt(acctTotal)}</b> <a href="#" data-go="s-accounts" style="margin-left:8px">관리</a></span></div>${raw(acctHtml || '<div class="card"><p class="hint" style="margin:0">계정이 없습니다.</p></div>')}
+        <div class="sec"><div class="sec-h"><h2>계정</h2><a href="#" data-go="s-accounts">관리</a></div>${raw(acctHtml || '<div class="card"><p class="hint" style="margin:0">계정이 없습니다.</p></div>')}
         ${recv.length ? raw('<div class="grp">받을 돈</div><div class="card list"><div class="acct tap" data-go="s-owed"><div><div class="n">🤝 받을 돈 ' + recv.length + '명</div><div class="s">' + U.esc(recv.map(function (a) { return a.name + ' ' + U.fmt(bal[a.id].krw); }).join(' · ')) + '</div></div><div class="v num">' + U.fmt(nw.receivable) + '</div></div></div>') : ''}</div>
         <div class="sec"><div class="sec-h"><h2>보유 주식</h2><span class="pill neu">매입가 기준 ${U.fmt(nw.stocksCost)}</span></div>${raw(stockHtml)}</div>`;
     },
@@ -2005,8 +2004,9 @@ var TxSheet = (function () {
         var nw = M.netWorth(range.to), col = st.settings.collapsed || {};
         /* 종류별 1차 구성. 증권은 예수금 + 종목 매입액 */
         var types = {}, torder = [], typeIdx = {}; st.accountTypes.forEach(function (t, i) { typeIdx[t.id] = i; });
-        nw.rows.forEach(function (r) { if (r.krw <= 0 || r.acct.hidden || M.isCredit(r.acct)) return; var t = M.type(r.acct) || { id: '_', name: '기타', icon: '📒' }; if (!types[t.id]) { types[t.id] = { type: t, amount: 0, items: [] }; torder.push(t.id); } types[t.id].amount += r.krw; types[t.id].items.push({ label: r.acct.name, amount: r.krw }); });
-        var hold = nw.hold; st.stocks.forEach(function (sk) { var hd = hold[sk.id]; if (!hd || hd.cost <= 0) return; var acc = sk.acctId ? M.acct(sk.acctId) : null, t = acc ? (M.type(acc) || null) : null; if (!t) t = st.accountTypes.filter(function (x) { return x.securities; })[0] || { id: '_stock', name: '주식', icon: '📈' }; if (!types[t.id]) { types[t.id] = { type: t, amount: 0, items: [] }; torder.push(t.id); } types[t.id].amount += hd.cost; types[t.id].items.push({ label: sk.name + (acc ? ' (' + acc.name + ')' : ''), amount: hd.cost, stock: true }); });
+        var scost = M.stockCostByAccount(range.to);
+        nw.rows.forEach(function (r) { if (r.acct.hidden || M.isCredit(r.acct)) return; var v = r.krw + (M.isSec(r.acct) ? (scost[r.acct.id] || 0) : 0); if (v <= 0) return; var t = M.type(r.acct) || { id: '_', name: '기타', icon: '📒' }; if (!types[t.id]) { types[t.id] = { type: t, amount: 0, items: [] }; torder.push(t.id); } types[t.id].amount += v; types[t.id].items.push({ label: r.acct.name, amount: v }); });
+        if (scost[''] > 0) { var st0 = st.accountTypes.filter(function (x) { return x.securities; })[0] || { id: '_stock', name: '주식', icon: '📈' }; if (!types[st0.id]) { types[st0.id] = { type: st0, amount: 0, items: [] }; torder.push(st0.id); } types[st0.id].amount += scost['']; types[st0.id].items.push({ label: '계좌 미지정 주식', amount: scost[''] }); }
         var comp = torder.map(function (k) { return types[k]; }).sort(function (x, y) { return y.amount - x.amount; }), total = U.sum(comp, function (x) { return x.amount; });
         var stack = comp.map(function (c, i) { return '<i style="width:' + (c.amount / (total || 1) * 100).toFixed(1) + '%;background:var(--accent);opacity:' + Math.max(0.25, 1 - i * 0.15).toFixed(2) + '"></i>'; }).join('');
         var max = comp.length ? comp[0].amount : 1;
@@ -2018,7 +2018,7 @@ var TxSheet = (function () {
         }).join('');
         body = h`<div class="sec" style="margin-top:14px"><div class="sec-h"><h2>순자산 추이</h2><span class="sub muted" style="font-size:12px">${year ? p.y + '년 월말 기준' : '최근 6개월'}</span></div><div class="card">${raw(lineChart(ser.map(function (s) { return { v: s.net, label: s.label }; })))}<div class="legend"><span><i style="background:var(--accent)"></i>순자산 (자산 − 부채)</span><span class="muted">${ser.length > 1 ? (ser[ser.length - 1].net - ser[0].net >= 0 ? '+' : '') + U.fmt(ser[ser.length - 1].net - ser[0].net) : ''}</span></div></div></div>
           <div class="sec"><div class="sec-h"><h2>월별 저축</h2><span class="sub muted" style="font-size:12px">저축 계좌에 실제로 쌓인 돈 (넣은 돈 − 꺼낸 돈)</span></div><div class="card">${raw(barChart(ser.map(function (s) { return { label: s.label, vals: [{ v: s.sav, color: 'var(--accent)' }] }; })))}<div class="legend"><span class="muted">${year ? p.y + '년' : '6개월'} 합계 <span class="num">${U.fmt(U.sum(ser, function (s) { return s.sav; }))}</span> · 남은 돈(수입 − 지출)은 <span class="num">${U.fmt(U.sum(ser, function (s) { return s.inc - s.exp; }))}</span></span></div></div></div>
-          <div class="sec"><div class="sec-h"><h2>자산 구성</h2><span class="sub muted" style="font-size:12px">총 <span class="num">${U.fmt(total)}</span></span></div><div class="card"><div class="stack">${raw(stack)}</div>${raw(compHtml || '<p class="hint" style="margin:0">자산이 없습니다.</p>')}</div><p class="hint">종류를 누르면 계정과 종목별로 펼쳐집니다. 증권은 예수금과 주식 매입액을 합친 금액입니다.</p></div>
+          <div class="sec"><div class="sec-h"><h2>자산 구성</h2><span class="sub muted" style="font-size:12px">총 <span class="num">${U.fmt(total)}</span></span></div><div class="card"><div class="stack">${raw(stack)}</div>${raw(compHtml || '<p class="hint" style="margin:0">자산이 없습니다.</p>')}</div><p class="hint">종류를 누르면 계정별로 펼쳐집니다. 증권 계좌는 예수금과 그 계좌 주식 매입액을 합친 금액입니다.</p></div>
           ${raw(acctTrendHtml(ser, year))}`;
       } else if (ST.tab === 'income') {
         var sells = M.realized(range.from, range.to), gain = U.sum(sells, function (s) { return s.gain; });
@@ -2241,7 +2241,7 @@ var TxSheet = (function () {
           <div class="srow tap" data-go="s-general"><div>월 시작일, 테마, 입력 기본값</div><span class="chev">›</span></div>
           <div class="srow tap" data-go="s-data"><div>파일로 내보내기 / 불러오기</div><span class="chev">›</span></div>
         </div></div>
-        <p class="hint" style="text-align:center">일상 가계부 · 빌드 1201-2018 · 데이터는 이 기기의 브라우저에 저장됩니다</p>`;
+        <p class="hint" style="text-align:center">일상 가계부 · 빌드 1201-2024 · 데이터는 이 기기의 브라우저에 저장됩니다</p>`;
     },
     mount: function (root) {
       goBinder(root);
